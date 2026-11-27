@@ -92,8 +92,8 @@ Vercel's GitHub integration. The public website is separate from public source d
 | Production branch | `main` |
 | Environment variables | `SITE_URL` only, after confirming the production URL |
 
-`website/vercel.json` supplies the build settings and security headers. Keep Vercel source/build-log visibility
-private (`public: false`). The output is static HTML, CSS, website JavaScript, inline SVG, and sanitized images;
+`website/vercel.json` supplies the build settings and security headers. Do not add the unsupported `public` property to `vercel.json`. Manage deployment access and visibility
+through Vercel project settings. The output is static HTML, CSS, website JavaScript, inline SVG, and sanitized images;
 there are no functions, runtime credentials, Agent V source imports or runtime-state mounts. Vercel receives
 private repository access to build it, but only `website/dist` should be served publicly. Do not change the output
 directory to the repository root, `website`, or `.`. Do not add model keys or runtime credentials to this project.

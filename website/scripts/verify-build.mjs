@@ -44,7 +44,7 @@ assert(html.includes('name="_honey"'), "Missing feedback spam trap");
 assert(html.includes('aria-describedby="feedback-privacy"'), "Missing feedback privacy notice");
 const config = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8"));
 assert.equal(config.outputDirectory, "dist");
-assert.equal(config.public, false, "Do not expose Vercel source and build logs publicly");
+assert(!Object.hasOwn(config, "public"), "Unsupported Vercel configuration property: public");
 assert(!config.functions && !config.rewrites, "This deployment should remain static");
 if (process.env.SITE_URL) {
   const origin = new URL(process.env.SITE_URL).href;

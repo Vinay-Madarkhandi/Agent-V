@@ -4,7 +4,6 @@
   "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
   "buildCommand": "npm run build && npm run verify:build",
   "outputDirectory": "dist",
-  "public": false,
   "headers": [
     {
       "source": "/(.*)",
