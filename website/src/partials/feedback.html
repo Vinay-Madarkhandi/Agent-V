@@ -1,0 +1,29 @@
+<section class="section" id="feedback" aria-labelledby="feedback-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker">Feedback</p>
+      <h2 id="feedback-title">Help shape Agent V</h2>
+      <p class="lede">What is useful, unclear or missing? Share a review of the concept, architecture or documentation. Public source-code access is upcoming; you do not need to install Agent V to review these ideas.</p>
+    </div>
+    <form class="feedback-form reveal" action="https://formsubmit.co/vinaymadarkhandi2022@gmail.com" method="POST" aria-describedby="feedback-privacy">
+      <!-- @feedback-url -->
+      <input type="hidden" name="_subject" value="Agent V website feedback" />
+      <input type="hidden" name="_template" value="table" />
+      <input type="text" name="_honey" class="feedback-honey" tabindex="-1" autocomplete="off" aria-hidden="true" />
+      <label for="feedback-topic">What are you reviewing?</label>
+      <select id="feedback-topic" name="topic" required>
+        <option value="">Choose a topic</option>
+        <option>Concept</option>
+        <option>Architecture</option>
+        <option>Documentation</option>
+        <option>Other</option>
+      </select>
+      <label for="feedback-review">Your review</label>
+      <textarea id="feedback-review" name="review" rows="6" maxlength="10000" required></textarea>
+      <label for="feedback-email">Your email (optional, for a reply)</label>
+      <input id="feedback-email" name="email" type="email" autocomplete="email" maxlength="254" />
+      <p class="muted" id="feedback-privacy">Submitting sends your review and optional email to FormSubmit, which emails the maintainer. Reviews are not posted publicly. Please leave out credentials, confidential information and private project details. You will leave this site to complete spam verification and see submission confirmation. <a href="https://formsubmit.co/privacy.pdf" rel="external">FormSubmit privacy policy</a>.</p>
+      <button class="btn btn--primary" type="submit">Send feedback</button>
+    </form>
+  </div>
+</section>

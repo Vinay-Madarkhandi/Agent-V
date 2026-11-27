@@ -778,3 +778,12 @@ details.faq p { color: var(--ink-2); font-size: 0.94rem; }
   .results li { grid-template-columns: 1fr; justify-items: start; gap: 6px; }
 }
 .steps-static .steps li > strong::after { content: "."; }
+
+/* Website feedback: native controls work without JavaScript. */
+.feedback-form { display: grid; gap: 12px; max-width: var(--measure); }
+.feedback-form label { font-weight: 600; }
+.feedback-form input, .feedback-form select, .feedback-form textarea { width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--muted); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.feedback-form select { background: var(--bg); }
+.feedback-form textarea { resize: vertical; }
+.feedback-form .feedback-honey { display: none; }
+.feedback-form button { justify-self: start; }

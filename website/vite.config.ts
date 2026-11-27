@@ -23,9 +23,34 @@ function includePartials(): Plugin {
   };
 }
 
+/** Emit absolute sharing URLs only after the owner confirms the production origin. */
+function siteMetadata(): Plugin {
+  return {
+    name: "site-metadata",
+    transformIndexHtml(html) {
+      const value = process.env.SITE_URL;
+      if (!value) return html;
+      const url = new URL(value);
+      if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+        throw new Error("SITE_URL must be an HTTPS origin with no credentials, path, query or fragment");
+      }
+      const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      const origin = escape(url.href);
+      // FormSubmit can identify the form even with our no-referrer policy.
+      html = html.replace("<!-- @feedback-url -->", `<input type="hidden" name="_url" value="${origin}" />`);
+      return { html, tags: [
+        { tag: "link", attrs: { rel: "canonical", href: origin }, injectTo: "head" },
+        { tag: "meta", attrs: { property: "og:url", content: origin }, injectTo: "head" },
+        { tag: "meta", attrs: { property: "og:image", content: `${origin}social-preview.png` }, injectTo: "head" },
+        { tag: "meta", attrs: { name: "twitter:image", content: `${origin}social-preview.png` }, injectTo: "head" },
+      ] };
+    },
+  };
+}
+
 export default defineConfig({
-  base: "./",
-  plugins: [includePartials()],
+  base: "/",
+  plugins: [includePartials(), siteMetadata()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

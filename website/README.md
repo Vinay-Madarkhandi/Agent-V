@@ -25,13 +25,13 @@ npm run typecheck  # tsc --noEmit
 ## Build and preview
 
 ```bash
-npm run build      # type-checks, then writes website/dist/ (relative asset paths, base "./", no source maps)
+npm run build      # type-checks, then writes website/dist/ (root asset paths, base "/", no source maps)
 npm run preview    # serves dist/ on 127.0.0.1
 ```
 
 ## Deploy
 
-`dist/` is self-contained and works from any static host or sub-path. From the repository root, the optional
+`dist/` is self-contained and served at the origin root (`/`) on Vercel. From the repository root, the optional
 Docker Compose service serves it read-only on `http://127.0.0.1:8080`. It is documentation only and not part of the
 Agent V runtime:
 
@@ -73,5 +73,60 @@ pixel size.
   tabs with arrow-key navigation), `aria-live` step descriptions, `<title>`/`<desc>` on every diagram, WCAG AA contrast
   in both themes.
 - **Claims.** Keep implemented mechanism, scripted validation and live effectiveness separate. The Status section's
-  wording is fixed; do not add numbers, productivity claims, private details or evaluation material. The repository
-  link is a placeholder (`data-repo-url`) until release.
+  wording is fixed; do not add numbers, productivity claims, private details or evaluation material. The repository remains private; do not add public clone, release or issue-tracker links before source access is announced.
+
+## Vercel deployment from the existing private repository
+
+Import `vinaymadarkhandi/Agent-V`; do not create a new repository. Select only this repository when authorizing
+Vercel's GitHub integration. The public website is separate from public source distribution.
+
+| Setting | Value |
+|---|---|
+| Framework preset | Vite |
+| Root directory | `website` |
+| Include source files outside Root Directory | Off |
+| Install command | `npm ci --ignore-scripts --no-audit --no-fund` |
+| Build command | `npm run build && npm run verify:build` |
+| Output directory | `dist` (relative to `website`) |
+| Node.js | 24.x |
+| Production branch | `main` |
+| Environment variables | `SITE_URL` only, after confirming the production URL |
+
+`website/vercel.json` supplies the build settings and security headers. Keep Vercel source/build-log visibility
+private (`public: false`). The output is static HTML, CSS, website JavaScript, inline SVG, and sanitized images;
+there are no functions, runtime credentials, Agent V source imports or runtime-state mounts. Vercel receives
+private repository access to build it, but only `website/dist` should be served publicly. Do not change the output
+directory to the repository root, `website`, or `.`. Do not add model keys or runtime credentials to this project.
+Leave GitHub Pages unconfigured; its existing manual workflow is not used.
+
+1. In Vercel, choose **Add New → Project**, connect GitHub, and import the existing private repository.
+2. Apply the settings above and deploy. For a publicly accessible site, check Deployment Protection settings;
+   keep previews protected if desired and allow public access to the production website.
+3. Confirm the production domain in **Settings → Domains**. Set `SITE_URL` to its HTTPS origin
+   (for example, `https://your-confirmed-project.vercel.app/`) in **Settings → Environment Variables**, Production.
+   Redeploy so the canonical URL and Open Graph/Twitter image URLs use that confirmed origin. Before this value
+   is configured, URL-specific metadata is deliberately omitted rather than pointing to GitHub Pages or a guess.
+4. Check the live homepage, assets, diagrams, animations, keyboard controls, and narrow-screen layout. Inspect
+   the page source for canonical/social URLs and the response headers for the configured security policy.
+5. Submit one test review yourself, check the activation email (including spam), and confirm the FormSubmit link.
+   Send another test review and confirm delivery. This activation is required; no FormSubmit account is needed.
+
+### Feedback
+
+The native HTML form posts directly to FormSubmit and works without JavaScript. Default CAPTCHA stays enabled,
+and a honeypot adds spam protection. The optional email is for replies. There are no file uploads or public
+reviews. FormSubmit processes submissions and forwards them to the maintainer; its privacy policy is linked
+beside the submit button. The recipient email is public in the form action. After activation, FormSubmit can
+provide an opaque endpoint if the maintainer later wants to hide that address.
+
+Local validation never submits the form or sends email. Validate artifacts with:
+
+```bash
+npm run build && npm run verify:build
+# Once the real production origin is confirmed:
+SITE_URL=https://your-confirmed-project.vercel.app/ npm run build
+SITE_URL=https://your-confirmed-project.vercel.app/ npm run verify:build
+```
+
+The deployment URL is not confirmed by a local build. End-to-end email delivery requires activation and a real
+submission from the deployed site. No live engineering or autonomous-learning effectiveness is claimed.

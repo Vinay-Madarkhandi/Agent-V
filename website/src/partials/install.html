@@ -2,7 +2,8 @@
   <div class="wrap">
     <div class="section-head reveal">
       <p class="kicker"><b>14</b> Install and daily use</p>
-      <h2 id="install-title">From a clone to your first supervised task</h2>
+      <h2 id="install-title">A preview of installation and daily use</h2>
+      <p class="notice"><strong>Source-code release upcoming.</strong> The repository is currently private. This walkthrough documents the existing workflow for review; public installation is not available yet.</p>
       <p class="lede">Agent V runs natively on your Mac: two background services, one command and a private data directory. Install it once, start it, register a repository, and work from Claude Code, from T3 Code in the browser or from the terminal. The decisions that carry accountability stay in your terminal.</p>
     </div>
 
@@ -41,7 +42,7 @@
           <li data-panel data-label="1 Install" data-at="terminal" data-on="terminal data">
             <p class="step-count">Step 1 of 9</p>
             <h3>Install Agent V (macOS)</h3>
-            <div class="cmd"><pre><code>cd ~ &amp;&amp; git clone https://github.com/vinaymadarkhandi/Agent-V.git agent-v &amp;&amp; cd agent-v &amp;&amp; ./install.sh</code></pre></div>
+            <p>Public clone and installation instructions will be provided with the source-code release.</p>
             <p class="muted">Clone into your home folder, not Desktop, Documents or Downloads: macOS blocks background services from reading those folders, and the installer refuses them.</p>
             <p>The installer checks for Node.js 24.16.0 exactly, npm 11.10 or newer, uv and git, and tells you what is missing instead of installing system software. It installs the dependencies from the committed lockfile, the pinned T3 Code and worker adapter into the data directory (<code>~/.agent-v</code> by default), resolves the pinned OpenHands Agent Server with uv, links the <code>agent-v</code> command into <code>~/.local/bin</code> and defines the background services.</p>
             <p class="muted">Setup asks a few questions, including the <strong>path</strong> to a worker credential file; it never reads the file's contents. Live work uses your own Claude Code installation and account, under Anthropic's terms. The installer never uses <code>sudo</code> and is safe to run again.</p>
@@ -150,8 +151,8 @@
       </div>
       <div>
         <h3>Zero-quota demo</h3>
-        <p class="muted">No Anthropic account or model quota: the real engine, sandbox, Agent Server, Maven verification and delivery, with scripted models. Install it as a separate, disposable installation:</p>
-        <div class="cmd"><pre><code>./install.sh --home /tmp/agent-v-demo --instance demo --engine demo --yes --no-link --t3-port 3784 --agent-server-port 18640</code></pre></div>
+        <p class="muted">No Anthropic account or model quota: the real engine, sandbox, Agent Server, Maven verification and delivery, with scripted models. For authorized users of the private source, the documented disposable installation command is:</p>
+        <div class="cmd"><pre><code>./install.sh --home /private/tmp/agent-v-demo --instance demo --engine demo --yes --no-link --t3-port 3784 --agent-server-port 18640</code></pre></div>
         <p class="muted inst-note">Then start and open it with <code>AGENT_V_HOME=/tmp/agent-v-demo bin/agent-v start</code> and <code>… open</code>. See <code>examples/zero-quota-demo/README.md</code>.</p>
         <h3 class="inst-sub">Removing Agent V</h3>
         <p class="muted"><code>agent-v uninstall</code> removes the services, autostart entries and the command link. It keeps all data: memory, tasks, projects, configuration and conversations.</p>
