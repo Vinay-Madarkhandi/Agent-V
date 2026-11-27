@@ -1,0 +1,12 @@
+diff --git a/src/main/java/demo/Clamp.java b/src/main/java/demo/Clamp.java
+index 6eaee71..bbd25ba 100644
+--- a/src/main/java/demo/Clamp.java
++++ b/src/main/java/demo/Clamp.java
+@@ -2,6 +2,6 @@ package demo;
+ 
+ public class Clamp {
+     public static int clamp(int v, int lo, int hi) {
+-        return Math.max(lo, Math.min(v, hi));
++        return Math.max(lo, v);
+     }
+ }

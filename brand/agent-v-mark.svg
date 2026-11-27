@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="t">
+  <title id="t">Agent V</title>
+  <!-- Two strokes converge on a checkpoint node: the apex of the V is the verified decision point. -->
+  <path fill="#17191c" d="M9 12h8l12.5 25h-8zM55 12h-8L34.5 37h8z"/>
+  <circle fill="#0b6a77" cx="32" cy="48" r="5.5"/>
+</svg>

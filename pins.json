@@ -1,0 +1,25 @@
+{
+  "_comment": "Runtime pins for Agent V (npm dependencies are pinned by package.json + package-lock.json; the worker adapter by adapters/claude-agent-acp/package-lock.json). t3 is installed by agent-v setup into the Agent V home, never globally. observed records tools Agent V does not install or control, as last verified; they are facts, not pins.",
+  "node": "24.16.0",
+  "npm": "11.13.0",
+  "agentServer": {
+    "version": "1.63.1",
+    "uvxPython": ">=3.12,<3.15",
+    "uvxWith": [
+      "posthog>=6,<7"
+    ]
+  },
+  "t3": {
+    "version": "0.1.10",
+    "published": "2026-11-17T01:45:41Z"
+  },
+  "observed": {
+    "at": "2026-11-26",
+    "claudeCode": "2.1.331",
+    "uv": "0.12.17",
+    "agentServerPython": "3.14.7",
+    "jdk": "17.0.19",
+    "maven": "3.9.16",
+    "macos": "26.6.2 arm64"
+  }
+}

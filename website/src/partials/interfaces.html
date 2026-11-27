@@ -1,0 +1,297 @@
+<section class="section" id="interfaces" aria-labelledby="ifc-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>02</b> One core, three interfaces</p>
+      <h2 id="ifc-title">Claude Code, T3 Code and the CLI share one engineering state</h2>
+      <p class="lede">Agent V is reached three ways, and all three lead to the same core: the same tasks, journals, memory and orchestration. A task started in Claude Code can be followed in T3 and decided in the CLI. Only the CLI makes protected decisions. Select a part to see its responsibility, what goes in and out, and where its authority ends.</p>
+    </div>
+
+    <div class="arch-layout" data-ifc>
+      <figure class="figure-card">
+        <div class="figure-tools js-only">
+          <button type="button" class="icon-btn motion-only" data-motion-toggle aria-pressed="false" aria-label="Pause animation" title="Pause or play the animation">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><g class="i-pause" fill="currentColor"><rect x="2.5" y="2" width="3" height="10" rx="1"/><rect x="8.5" y="2" width="3" height="10" rx="1"/></g><path class="i-play" d="M3 2l9 5-9 5z" fill="currentColor" style="display:none"/></svg>
+          </button>
+        </div>
+        <div class="diagram-scroll">
+          <svg class="dg" viewBox="0 0 1000 660" role="group" aria-labelledby="ifc-svg-title ifc-svg-desc" data-ifc-svg>
+            <title id="ifc-svg-title">One Agent V core, three interfaces</title>
+            <desc id="ifc-svg-desc">You use three interfaces. First, the native Claude Code CLI, started with agent-v claude, with its file-edit tools removed and its Bash sandboxed; it reaches Agent V through its child process agent-v mcp over MCP, to submit tasks, follow them and read memory. Second, T3 Code in the browser, which reaches Agent V through agent-v acp over ACP. Third, the agent-v CLI in your terminal, the only place for protected decisions such as approving plans, answering questions and accepting artifacts. All three feed one shared command layer inside the Agent V core, which serves the Master Supervisor, memory, task journals and whole-project orchestration. The Supervisor sends instructions to isolated workers in a Seatbelt jail and delivers only the accepted artifact to your repository.</desc>
+            <defs>
+              <marker id="i-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+            </defs>
+
+            <rect class="dg-zone" x="30" y="318" width="940" height="196" rx="14"/>
+            <text class="dg-zone-label" x="46" y="505">Agent V core · one engineering state</text>
+            <rect class="dg-zone--jail" x="150" y="540" width="320" height="104" rx="12"/>
+            <text class="dg-zone-label dg-zone-label--jail" x="458" y="636" text-anchor="end">Seatbelt jail per worker</text>
+
+            <g class="dg-edges">
+              <path class="dg-edge" data-from="engineer" data-to="cc" d="M440,66 C440,92 165,88 165,112" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="engineer" data-to="t3" d="M500,66 V112" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="engineer" data-to="cli" d="M560,66 C560,92 835,88 835,112" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="cc" data-to="mcp" d="M165,192 V234" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="t3" data-to="acp" d="M500,192 V234" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="mcp" data-to="commands" d="M165,290 V348" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="acp" data-to="commands" d="M500,290 V348" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="cli" data-to="commands" d="M835,192 V348" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="commands" data-to="memory" d="M155,402 V426" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="commands" data-to="supervisor" d="M400,402 V426" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="commands" data-to="journals" d="M640,402 V426" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="commands" data-to="orchestration" d="M857,402 V426" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="memory" d="M290,458 H259" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="journals" d="M510,458 H541" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="orchestration" data-to="journals" d="M770,458 H739" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="workers" d="M360,486 C360,520 310,522 310,556" marker-end="url(#i-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="repo" d="M460,486 C460,525 720,520 720,556" marker-end="url(#i-arrow)"/>
+            </g>
+            <g class="dg-elabels">
+              <text class="t-xs" data-from="engineer" data-to="cc" x="300" y="80" text-anchor="middle">describe · follow</text>
+              <text class="t-xs" data-from="engineer" data-to="t3" x="508" y="96">describe · follow</text>
+              <text class="t-xs" data-from="engineer" data-to="cli" x="700" y="80" text-anchor="middle">decide</text>
+              <text class="t-xs" data-from="cc" data-to="mcp" x="173" y="218">MCP over stdio</text>
+              <text class="t-xs" data-from="t3" data-to="acp" x="508" y="218">ACP over stdio</text>
+              <text class="t-xs" data-from="mcp" data-to="commands" x="173" y="312">submit · follow · read memory</text>
+              <text class="t-xs" data-from="acp" data-to="commands" x="508" y="312">typed commands</text>
+              <text class="t-xs" data-from="cli" data-to="commands" x="843" y="262">protected decisions</text>
+              <text class="t-xs" data-from="cli" data-to="commands" x="843" y="278">approve · answer · accept</text>
+              <text class="t-xs" data-from="supervisor" data-to="repo" x="560" y="548" text-anchor="middle">accepted artifact only</text>
+            </g>
+
+            <g class="dg-legend" aria-hidden="true">
+              <rect class="dg-box dg-box--core" x="872" y="552" width="22" height="14" rx="3"/><text class="t-xs" x="902" y="564">Agent V core</text>
+              <rect class="dg-box" x="872" y="574" width="22" height="14" rx="3"/><text class="t-xs" x="902" y="586">code</text>
+              <rect class="dg-box dg-box--human" x="872" y="596" width="22" height="14" rx="3"/><text class="t-xs" x="902" y="608">you decide</text>
+              <rect class="dg-box dg-box--model" x="872" y="618" width="22" height="14" rx="3"/><text class="t-xs" x="902" y="630">model</text>
+            </g>
+
+            <g data-nodes>
+              <g data-node="engineer" aria-label="You">
+                <rect class="dg-focus" x="406" y="12" width="188" height="58" rx="11"/>
+                <rect class="dg-box dg-box--human" x="410" y="16" width="180" height="50" rx="8"/>
+                <text x="500" y="38" text-anchor="middle" class="t-strong">You</text>
+                <text x="500" y="55" text-anchor="middle" class="t-xs">describe work · decide</text>
+              </g>
+              <g data-node="cc" aria-label="Claude Code CLI, agent-v claude">
+                <rect class="dg-focus" x="26" y="112" width="278" height="84" rx="11"/>
+                <rect class="dg-box dg-box--model" x="30" y="116" width="270" height="76" rx="8"/>
+                <text x="165" y="140" text-anchor="middle" class="t-strong">Claude Code CLI</text>
+                <text x="165" y="158" text-anchor="middle" class="t-mono">agent-v claude</text>
+                <text x="165" y="176" text-anchor="middle" class="t-xs">file-edit tools removed · Bash sandboxed</text>
+              </g>
+              <g data-node="t3" aria-label="T3 Code in the browser">
+                <rect class="dg-focus" x="361" y="112" width="278" height="84" rx="11"/>
+                <rect class="dg-box" x="365" y="116" width="270" height="76" rx="8"/>
+                <text x="500" y="140" text-anchor="middle" class="t-strong">T3 Code in the browser</text>
+                <text x="500" y="158" text-anchor="middle" class="t-mono">127.0.0.1:3774</text>
+                <text x="500" y="176" text-anchor="middle" class="t-xs">conversations · no decisions</text>
+              </g>
+              <g data-node="cli" aria-label="agent-v CLI">
+                <rect class="dg-focus" x="696" y="112" width="278" height="84" rx="11"/>
+                <rect class="dg-box dg-box--human" x="700" y="116" width="270" height="76" rx="8"/>
+                <text x="835" y="140" text-anchor="middle" class="t-strong">agent-v CLI</text>
+                <text x="835" y="158" text-anchor="middle" class="t-mono">your terminal</text>
+                <text x="835" y="176" text-anchor="middle" class="t-xs">the only place for protected decisions</text>
+              </g>
+              <g data-node="mcp" aria-label="agent-v mcp, the MCP server">
+                <rect class="dg-focus" x="51" y="234" width="228" height="60" rx="11"/>
+                <rect class="dg-box" x="55" y="238" width="220" height="52" rx="8"/>
+                <text x="165" y="260" text-anchor="middle" class="t-strong">agent-v mcp</text>
+                <text x="165" y="277" text-anchor="middle" class="t-xs">child of the session · no decisions</text>
+              </g>
+              <g data-node="acp" aria-label="agent-v acp, the ACP front-end">
+                <rect class="dg-focus" x="386" y="234" width="228" height="60" rx="11"/>
+                <rect class="dg-box" x="390" y="238" width="220" height="52" rx="8"/>
+                <text x="500" y="260" text-anchor="middle" class="t-strong">agent-v acp</text>
+                <text x="500" y="277" text-anchor="middle" class="t-xs">one per T3 conversation</text>
+              </g>
+              <g data-node="commands" aria-label="Shared command layer">
+                <rect class="dg-focus" x="51" y="348" width="898" height="58" rx="11"/>
+                <rect class="dg-box" x="55" y="352" width="890" height="50" rx="8"/>
+                <text x="500" y="373" text-anchor="middle" class="t-strong">Shared command layer</text>
+                <text x="500" y="391" text-anchor="middle" class="t-xs">the same typed commands for every interface · protected decisions accepted only from the CLI</text>
+              </g>
+              <g data-node="memory" aria-label="Memory">
+                <rect class="dg-focus" x="51" y="426" width="208" height="64" rx="11"/>
+                <rect class="dg-box" x="55" y="430" width="200" height="56" rx="8"/>
+                <text x="155" y="453" text-anchor="middle" class="t-strong">Memory</text>
+                <text x="155" y="471" text-anchor="middle" class="t-xs">plain Markdown and JSON</text>
+              </g>
+              <g data-node="supervisor" aria-label="Master Supervisor">
+                <rect class="dg-focus" x="286" y="426" width="228" height="64" rx="11"/>
+                <rect class="dg-box dg-box--core" x="290" y="430" width="220" height="56" rx="8"/>
+                <text x="400" y="453" text-anchor="middle" class="t-strong">Master Supervisor</text>
+                <text x="400" y="471" text-anchor="middle" class="t-xs">policy · gates · budgets</text>
+              </g>
+              <g data-node="journals" aria-label="Task journals">
+                <rect class="dg-focus" x="541" y="426" width="198" height="64" rx="11"/>
+                <rect class="dg-box" x="545" y="430" width="190" height="56" rx="8"/>
+                <text x="640" y="453" text-anchor="middle" class="t-strong">Task journals</text>
+                <text x="640" y="471" text-anchor="middle" class="t-xs">tasks · evidence</text>
+              </g>
+              <g data-node="orchestration" aria-label="Whole-project orchestration">
+                <rect class="dg-focus" x="766" y="426" width="183" height="64" rx="11"/>
+                <rect class="dg-box" x="770" y="430" width="175" height="56" rx="8"/>
+                <text x="857" y="453" text-anchor="middle" class="t-strong">Orchestration</text>
+                <text x="857" y="471" text-anchor="middle" class="t-xs">spec → task graph</text>
+              </g>
+              <g data-node="workers" aria-label="Isolated workers">
+                <rect class="dg-focus" x="166" y="556" width="288" height="64" rx="11"/>
+                <rect class="dg-box dg-box--model" x="170" y="560" width="280" height="56" rx="8"/>
+                <text x="310" y="583" text-anchor="middle" class="t-strong">Isolated workers</text>
+                <text x="310" y="601" text-anchor="middle" class="t-xs">private Claude Code configuration</text>
+              </g>
+              <g data-node="repo" aria-label="Your repository">
+                <rect class="dg-focus" x="586" y="556" width="268" height="64" rx="11"/>
+                <rect class="dg-box" x="590" y="560" width="260" height="56" rx="8"/>
+                <text x="720" y="583" text-anchor="middle" class="t-strong">Your repository</text>
+                <text x="720" y="601" text-anchor="middle" class="t-xs">working tree only</text>
+              </g>
+            </g>
+            <g data-packets></g>
+          </svg>
+        </div>
+        <p class="scroll-hint">Scroll sideways to see the whole diagram.</p>
+        <figcaption>Three ways in, one shared state. Dashed boxes are model sessions: they can submit and follow work, never decide. <span class="js-only">Use Tab to reach the diagram and the arrow keys to move between parts.</span></figcaption>
+      </figure>
+
+      <div class="comp-list" data-ifc-details aria-live="polite">
+        <p class="hint no-js-only">Each part is described below.</p>
+        <article class="detail-panel" data-detail="engineer">
+          <h3>You</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Describe work in whichever interface suits you, follow it anywhere, and make every protected decision in your terminal.</dd></div>
+            <div><dt>Inputs</dt><dd>Progress and pending decisions, each shown with the exact <code>agent-v</code> command to run; the exact patch and its SHA-256.</dd></div>
+            <div><dt>Outputs</dt><dd>Requests in a conversation; decisions bound to exact content in the CLI.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>The only principal trusted for decisions. Agent V never commits, pushes or deploys: you do.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="cc">
+          <h3>Native Claude Code CLI · <code>agent-v claude</code></h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>The real, unmodified Claude Code CLI, started in a registered project. Talk about work, submit requests, follow progress and recall your knowledge. Your own settings, plugins, slash commands, models and <code>--resume</code> work as usual.</dd></div>
+            <div><dt>Inputs</dt><dd>Your conversation. For this session only, Agent V adds its MCP server (<code>--mcp-config</code>), a skill (<code>--plugin-dir</code>) and enforcement settings (<code>--settings</code>). Nothing global changes; plain <code>claude</code> stays ordinary Claude Code.</dd></div>
+            <div><dt>Outputs</dt><dd>Task submissions you confirm (<code>agent_v_submit_task</code>), status requests, and whole-project specs drafted in <code>~/agent-v-specs/</code>.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd><code>Edit</code>, <code>Write</code> and <code>NotebookEdit</code> are denied. Bash is sandboxed and fail-closed: writes to the repository and to Agent V's state are denied. The session cannot approve, answer, accept or start orchestration, and running <code>agent-v approve</code> in its shell fails because the sandbox denies writing the journal.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="mcp">
+          <h3><code>agent-v mcp</code> · MCP server</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>The MCP server behind the session (<code>src/mcp/</code>), a child process on stdio, one per session. Tools: <code>agent_v_context</code>, <code>agent_v_memory_search</code>, <code>agent_v_memory_get</code>, <code>agent_v_submit_task</code>, <code>agent_v_task_status</code>, <code>agent_v_list_tasks</code>, <code>agent_v_continue</code>, <code>agent_v_validate_spec</code>.</dd></div>
+            <div><dt>Inputs</dt><dd>Tool calls from the Claude Code session.</dd></div>
+            <div><dt>Outputs</dt><dd>Typed commands to the shared command layer; status with the exact CLI command for each decision that waits. An identical resubmission returns the same task.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>No protected operation and no memory writes. Submitting and continuing ask you first. It refuses to run inside Agent V's own processes.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="t3">
+          <h3>T3 Code in the browser · <code>127.0.0.1:3774</code></h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>A conversational front-end, run as a launchd service, with Agent V as its only provider. Open a thread in the control project, choose Agent V and describe the work.</dd></div>
+            <div><dt>Inputs</dt><dd>Your messages, including <code>/status</code> and <code>/decide</code>.</dd></div>
+            <div><dt>Outputs</dt><dd>Conversation turns to <code>agent-v acp</code>; progress read back from the journal.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>It holds no credentials and cannot make protected decisions. Free text is never an approval; the thread shows the exact terminal command instead.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="acp">
+          <h3><code>agent-v acp</code> · ACP front-end</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Launched by T3 for each conversation (<code>src/acp/</code>). It turns conversation turns into typed commands and shows progress from the task journal.</dd></div>
+            <div><dt>Inputs</dt><dd>Agent Client Protocol messages from T3 on stdio.</dd></div>
+            <div><dt>Outputs</dt><dd>Typed commands to the shared command layer.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Acts only in conversations opened in the Agent V control folder, and never treats text as a decision.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="cli">
+          <h3><code>agent-v</code> CLI · protected decisions</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>The command in your terminal (<code>src/cli.ts</code>): services, registration, orchestration, memory and administration, and the only interface for protected decisions.</dd></div>
+            <div><dt>Inputs</dt><dd>Your commands.</dd></div>
+            <div><dt>Outputs</dt><dd>Decisions bound to exact content (a plan version and digest, an artifact SHA-256), re-checked under the task's lock.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Approving or rejecting plans, answers, accepting artifacts, change requests, cancellation, finding dismissals, classification and knowledge promotion happen only here. No model and no other interface can make them for you.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="commands">
+          <h3>Shared command layer</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>One set of typed commands (<code>src/commands/</code>) used by all three interfaces, so none of them invents its own orchestration.</dd></div>
+            <div><dt>Inputs</dt><dd>Requests from <code>agent-v mcp</code>, <code>agent-v acp</code> and the CLI.</dd></div>
+            <div><dt>Outputs</dt><dd>Tasks created and continued in the engine; reads of journals and memory for every interface.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Protected commands are accepted only from the CLI. Because the state is shared, a task started in Claude Code can be followed in T3 and decided in the CLI.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="supervisor">
+          <h3>Master Supervisor</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>The engine: task lifecycle, the Reasoner loop, policy, verification, review, the completion gate and delivery. Every engineering request follows the full managed workflow: questions, plan approval, isolated execution, verification, review and your acceptance, small changes included.</dd></div>
+            <div><dt>Inputs</dt><dd>Typed commands, Reasoner actions, worker results, verification and review evidence.</dd></div>
+            <div><dt>Outputs</dt><dd>Journal entries, worker instructions, deliveries, episodes.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>There is no adaptive lightweight path yet. No model output can approve, accept, waive evidence or change a rule.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="memory">
+          <h3>Memory</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Four memory systems (semantic, episodic, procedural, working) with scope, authority, provenance and applicability, and explained retrieval.</dd></div>
+            <div><dt>Inputs</dt><dd>Your records (<code>agent-v memory add</code>, <code>agent-v remember</code>), verified episodes, candidates you accepted.</dd></div>
+            <div><dt>Outputs</dt><dd>Context for plans and workers, and the Claude Code session's read-only memory tools. Your procedural memory reaches workers through Agent V's context.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Plain Markdown and JSON files in your data directory, portable across models and interfaces. Only your own defaults and rules bind. Automatic learning is off in the default home.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="journals">
+          <h3>Task journals</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>An append-only, CRC-checked journal per task; task state is its reduction.</dd></div>
+            <div><dt>Inputs</dt><dd>Every external effect, recorded before it happens.</dd></div>
+            <div><dt>Outputs</dt><dd>Status, progress and evidence for all three interfaces.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Tasks live here, not in a conversation. Close any interface and continue from any other.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="orchestration">
+          <h3>Whole-project orchestration</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>A specification becomes a dependency graph of ordinary supervised tasks, with acceptance suites per requirement and controlled integration (<code>src/project/</code>).</dd></div>
+            <div><dt>Inputs</dt><dd>A spec drafted in <code>~/agent-v-specs/</code> and checked with <code>agent_v_validate_spec</code>; <code>agent-v orchestrate</code> commands from your terminal.</dd></div>
+            <div><dt>Outputs</dt><dd>Nodes as ordinary tasks, each with its own plan approval and artifact acceptance.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Started only from the CLI. V1: Java, sequential nodes, integration only into the new repository.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="workers">
+          <h3>Isolated workers</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Claude Code workers, hosted by the OpenHands Agent Server, implement in an isolated workspace, each in its own Seatbelt jail.</dd></div>
+            <div><dt>Inputs</dt><dd>One journaled instruction at a time, with a context pack that carries your procedural memory.</dd></div>
+            <div><dt>Outputs</dt><dd>A candidate change, verified and reviewed by Agent V before you see it.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>A private Claude Code configuration (<code>CLAUDE_CONFIG_DIR</code>, <code>HOME</code>), with <code>~/.claude</code> denied by the jail: your interactive skills and plugins are not loaded here. Network only through the egress proxy.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="repo">
+          <h3>Your repository</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Registered once with <code>agent-v project add</code>; it needs at least one commit.</dd></div>
+            <div><dt>Inputs</dt><dd>Only the exact artifact you accepted by its SHA-256.</dd></div>
+            <div><dt>Outputs</dt><dd>Changed files in your working tree, inspected afterwards, for you to review and commit.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Never the index, refs or history. The Claude Code session's sandbox denies writes to it.</dd></div>
+          </dl>
+        </article>
+      </div>
+    </div>
+
+    <div class="cols-2 reveal ifc-notes">
+      <div class="callout">
+        <h3>Know before you use it</h3>
+        <p><strong>Every engineering request follows the full managed workflow:</strong> questions, plan approval, isolated execution, verification, review and your acceptance. That includes small changes, such as a documentation fix. There is <strong>no adaptive lightweight path</strong> yet.</p>
+        <p><strong>Protected decisions are CLI-only:</strong> approving or rejecting plans, answers, accepting artifacts, change requests, cancellation, finding dismissals, classification and knowledge promotion. Claude Code and T3 show the exact command; you run it in your terminal.</p>
+      </div>
+      <div class="callout callout--warn">
+        <h3>Skills stay on their side of the boundary</h3>
+        <ul>
+          <li>Your Claude Code skills and plugins work in <strong>your interactive session</strong>.</li>
+          <li>Agent V's isolated workers <strong>do not load them</strong>: they run with a private Claude Code configuration.</li>
+          <li>Your <strong>procedural memory</strong> reaches workers through Agent V's context instead.</li>
+          <li>Experimental <strong>candidate skill bundles</strong> exist only in disposable experiment homes.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>

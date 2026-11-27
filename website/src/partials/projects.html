@@ -1,0 +1,114 @@
+<section class="section" id="projects" aria-labelledby="pj-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>08</b> Whole-project engineering</p>
+      <h2 id="pj-title">A project is a graph of ordinary, supervised tasks</h2>
+      <p class="lede">A validated specification is decomposed into requirements and a dependency graph of nodes. Each node runs as an ordinary Agent V task, with its own plan approval and artifact acceptance. The project layer decides only what runs next, what is integrated, and what is blocked.</p>
+    </div>
+
+    <div class="callout callout--warn reveal">
+      <p><strong>V1 scope.</strong> Nodes run sequentially, one at a time. Integration happens only in a new, disposable greenfield repository created for the project, on its dedicated integration branch. There is no <code>main</code>, no remote, no integration into existing repositories and no parallel autonomy. Projects, verification and test analysis are Java/Maven first.</p>
+    </div>
+
+    <div class="pj-layout" data-pj style="margin-top:28px">
+      <figure class="figure-card">
+        <svg class="dg" viewBox="0 0 760 370" role="img" aria-labelledby="pj-svg-title pj-svg-desc" data-pj-svg>
+          <title id="pj-svg-title">Project orchestration</title>
+          <desc id="pj-svg-desc">A project spec leads to three nodes in dependency order: N1 Domain, N2 Create and read, N3 List. After each node's artifact is accepted, the acceptance suites for the requirements implemented so far run in the jail on the exact tree. If they pass, a commit is added to the integration branch of a disposable repository by compare-and-swap. The static state shows a completed project with three integration commits.</desc>
+          <defs>
+            <marker id="p-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <g>
+            <rect class="dg-box" x="20" y="40" width="140" height="80" rx="9"/>
+            <text x="90" y="68" text-anchor="middle" class="t-strong">Project spec</text>
+            <text x="90" y="88" text-anchor="middle" class="t-xs">requirements</text>
+            <text x="90" y="104" text-anchor="middle" class="t-xs">nodes · suites</text>
+          </g>
+          <path class="dg-edge" d="M160,80 H206" marker-end="url(#p-arrow)"/>
+          <path class="dg-edge" d="M360,80 H396" marker-end="url(#p-arrow)"/>
+          <path class="dg-edge" d="M550,80 H586" marker-end="url(#p-arrow)"/>
+          <text class="t-xs" x="378" y="34" text-anchor="middle">depends on</text>
+          <text class="t-xs" x="568" y="34" text-anchor="middle">depends on</text>
+
+          <g class="pj-node" data-pj-node="1" data-state="integrated">
+            <rect class="dg-box" x="210" y="40" width="150" height="80" rx="9"/>
+            <text x="285" y="66" text-anchor="middle" class="t-strong">N1 · Domain</text>
+            <text x="285" y="84" text-anchor="middle" class="t-xs">covers R1</text>
+            <text x="285" y="106" text-anchor="middle" class="pj-state" data-pj-state>integrated</text>
+          </g>
+          <g class="pj-node" data-pj-node="2" data-state="integrated">
+            <rect class="dg-box" x="400" y="40" width="150" height="80" rx="9"/>
+            <text x="475" y="66" text-anchor="middle" class="t-strong">N2 · Create &amp; read</text>
+            <text x="475" y="84" text-anchor="middle" class="t-xs">covers R2</text>
+            <text x="475" y="106" text-anchor="middle" class="pj-state" data-pj-state>integrated</text>
+          </g>
+          <g class="pj-node" data-pj-node="3" data-state="integrated">
+            <rect class="dg-box" x="590" y="40" width="150" height="80" rx="9"/>
+            <text x="665" y="66" text-anchor="middle" class="t-strong">N3 · List</text>
+            <text x="665" y="84" text-anchor="middle" class="t-xs">covers R3</text>
+            <text x="665" y="106" text-anchor="middle" class="pj-state" data-pj-state>integrated</text>
+          </g>
+
+          <text class="dg-zone-label" x="20" y="214">Acceptance suites</text>
+          <path id="pj-path-1" class="dg-edge dg-edge--dash" d="M285,120 V298"/>
+          <path id="pj-path-2" class="dg-edge dg-edge--dash" d="M475,120 V298"/>
+          <path id="pj-path-3" class="dg-edge dg-edge--dash" d="M665,120 V298"/>
+          <circle class="pj-suite" data-pj-suite="1" data-state="pass" cx="285" cy="210" r="12"/>
+          <circle class="pj-suite" data-pj-suite="2" data-state="pass" cx="475" cy="210" r="12"/>
+          <circle class="pj-suite" data-pj-suite="3" data-state="pass" cx="665" cy="210" r="12"/>
+          <text class="t-sm" x="303" y="215">R1 suite</text>
+          <text class="t-sm" x="493" y="215">R2 suite</text>
+          <text class="t-sm" x="683" y="215">R3 suite</text>
+
+          <text class="dg-zone-label" x="20" y="292">Integration branch</text>
+          <line class="pj-branch" x1="40" y1="310" x2="740" y2="310"/>
+          <circle cx="60" cy="310" r="9" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="2"/>
+          <text class="t-xs" x="60" y="338" text-anchor="middle">greenfield init</text>
+          <circle class="pj-commit" data-pj-commit="1" data-on="true" cx="285" cy="310" r="10"/>
+          <circle class="pj-commit" data-pj-commit="2" data-on="true" cx="475" cy="310" r="10"/>
+          <circle class="pj-commit" data-pj-commit="3" data-on="true" cx="665" cy="310" r="10"/>
+          <text class="t-xs" x="285" y="338" text-anchor="middle">N1 integrated</text>
+          <text class="t-xs" x="475" y="338" text-anchor="middle" data-pj-note2>N2 integrated</text>
+          <text class="t-xs" x="665" y="338" text-anchor="middle">N3 integrated</text>
+          <text class="t-xs" x="475" y="358" text-anchor="middle" data-pj-note style="fill:var(--fail);opacity:0">checkout restored exactly</text>
+          <g data-packets></g>
+        </svg>
+        <figcaption>Suites run per requirement, in the jail, on the exact tree. The integration branch belongs to a new disposable repository with no <code>main</code> and no remote; a commit is added by compare-and-swap, only if the branch head is still the one the node was built on, with no hooks run.</figcaption>
+      </figure>
+
+      <div>
+        <div class="controls js-only">
+          <button type="button" class="btn btn--primary" data-pj-run>Run the project</button>
+          <button type="button" class="chip-btn" data-pj-fail aria-pressed="false">Inject an acceptance failure at N2</button>
+          <button type="button" class="btn" data-pj-reset>Reset</button>
+        </div>
+        <ol class="event-log js-only" role="log" aria-live="polite" aria-label="Project events" data-pj-log></ol>
+        <details class="faq" style="margin-top:14px">
+          <summary>The sequence as text</summary>
+          <ol class="steps">
+            <li>For each node in dependency order: a task with a deterministic id per project, node and attempt is requested write-ahead, so a restart never creates a second task.</li>
+            <li>The node runs as an ordinary task: the engineer approves its plan and accepts its exact artifact.</li>
+            <li>The acceptance suites for the requirements implemented so far run in the jail on exactly the tree that would be committed.</li>
+            <li>If they pass, integration checks the baseline, the artifact hash, that the checkout equals head plus artifact, and that changes stay within the node's boundary, then commits by compare-and-swap on the integration branch.</li>
+            <li>If they fail, the checkout is restored exactly, the node's episode is invalidated, the node is marked failed and its dependents are blocked. The engineer may retry it as a new task that inherits requirements and decisions, never evidence.</li>
+          </ol>
+        </details>
+      </div>
+    </div>
+
+    <div class="cols-3 reveal" style="margin-top:40px">
+      <div>
+        <h3>Requirements and boundaries</h3>
+        <p class="muted">Every requirement is covered by a node. Each node declares the paths it may change; architectural constraints are passed to every node task.</p>
+      </div>
+      <div>
+        <h3>Suites per requirement</h3>
+        <p class="muted">A project-wide suite cannot pass before the project is complete. Suites are therefore scoped per requirement and run for the requirements implemented so far.</p>
+      </div>
+      <div>
+        <h3>Recovery, inspected</h3>
+        <p class="muted">An interrupted integration is inspected: committed, safe to redo, or uncertain. Uncertain stops and asks; nothing is guessed.</p>
+      </div>
+    </div>
+  </div>
+</section>

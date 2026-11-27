@@ -1,0 +1,405 @@
+<section class="section" id="architecture" aria-labelledby="arch-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>04</b> Interactive architecture</p>
+      <h2 id="arch-title">Eighteen components, three kinds of authority</h2>
+      <p class="lede">Models propose and claim. Deterministic code enforces and decides what it can decide mechanically. The engineer decides everything that carries accountability. Select a component to see what it does, why it exists and where its authority ends.</p>
+    </div>
+
+    <div class="arch-layout" data-arch>
+      <figure class="figure-card">
+        <div class="figure-tools js-only">
+          <button type="button" class="icon-btn motion-only" data-motion-toggle aria-pressed="false" aria-label="Pause animation" title="Pause or play the animation">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><g class="i-pause" fill="currentColor"><rect x="2.5" y="2" width="3" height="10" rx="1"/><rect x="8.5" y="2" width="3" height="10" rx="1"/></g><path class="i-play" d="M3 2l9 5-9 5z" fill="currentColor" style="display:none"/></svg>
+          </button>
+        </div>
+        <div class="diagram-scroll">
+          <svg class="dg" viewBox="0 0 990 572" role="group" aria-labelledby="arch-svg-title arch-svg-desc" data-arch-svg>
+            <title id="arch-svg-title">Agent V architecture</title>
+            <desc id="arch-svg-desc">The engineer works through three interfaces, Claude Code, T3 Code and the CLI, plus an optional read-only Agent Canvas dashboard. The Master Supervisor sits at the centre: it asks the context assembler for a pack, which uses memory; the Reasoner returns one action; policy validates it. The Supervisor drives the OpenHands Agent Server over REST, which starts the launcher; the launcher runs the Claude Code worker inside a Seatbelt jail, with network only through an egress proxy. The Supervisor runs verification in the jail on the exact candidate and requests an independent review; both feed the completion gate, which reports to the Supervisor and the results ledger. Accepted artifacts pass through delivery into the working tree. Learning writes candidates to memory. The experiment broker hands frozen skill bundles to a held-out judge.</desc>
+            <defs>
+              <marker id="a-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+              <pattern id="a-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="dg-hatch" x1="0" y1="0" x2="0" y2="8"/></pattern>
+            </defs>
+
+            <rect class="dg-zone--jail" x="788" y="352" width="186" height="200" rx="12"/>
+            <text class="dg-zone-label dg-zone-label--jail" x="800" y="368">Seatbelt jail</text>
+            <rect class="dg-zone--held" fill="url(#a-hatch)" x="205" y="352" width="180" height="84" rx="10"/>
+            <text class="dg-zone-label" x="214" y="368">Held out</text>
+
+            <g class="dg-edges">
+              <path class="dg-edge" data-from="engineer" data-to="interfaces" d="M375,50 H406" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="interfaces" data-to="supervisor" d="M490,75 V132" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="context" d="M400,165 H379" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="context" data-to="reasoner" d="M215,170 H184" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="reasoner" data-to="supervisor" d="M100,145 C100,114 120,110 160,110 H440 C458,110 462,118 462,132" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="policy" d="M580,170 H601" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="memory" data-to="context" d="M295,260 V199" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="memory" d="M400,196 C372,214 348,234 338,256" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="learning" data-to="memory" d="M180,285 H211" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="agentserver" d="M565,136 V120 Q565,112 573,112 H968 Q978,112 978,122 V277 Q978,285 970,285 H964" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="agentserver" data-to="launcher" d="M940,310 V371" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="launcher" data-to="worker" d="M880,425 V486" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="verification" d="M418,204 C394,244 392,352 406,398" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="verification" data-to="gate" d="M490,375 V314" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="reviewer" d="M576,204 C600,222 640,236 662,256" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="reviewer" data-to="gate" d="M605,285 H574" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="gate" data-to="supervisor" d="M470,260 V208" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="gate" data-to="ledger" d="M566,310 C590,338 604,352 622,371" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="supervisor" data-to="delivery" d="M525,136 C525,95 565,55 601,52" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="delivery" data-to="repo" d="M765,50 H796" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge" data-from="broker" data-to="judge" d="M180,400 H211" marker-end="url(#a-arrow)"/>
+              <path class="dg-edge dg-edge--dash" data-from="worker" data-to="proxy" d="M800,515 H769" marker-end="url(#a-arrow)"/>
+            </g>
+            <g class="dg-elabels">
+              <text class="t-xs" data-from="reasoner" data-to="supervisor" x="300" y="103" text-anchor="middle">one JSON action</text>
+              <text class="t-xs" data-from="supervisor" data-to="agentserver" x="962" y="104" text-anchor="end">REST: create · queue · run · snapshot</text>
+              <text class="t-xs" data-from="agentserver" data-to="launcher" x="932" y="342" text-anchor="end">ACP command</text>
+              <text class="t-xs" data-from="supervisor" data-to="verification" x="388" y="340" text-anchor="end">exact candidate</text>
+              <text class="t-xs" data-from="verification" data-to="gate" x="498" y="350">evidence</text>
+              <text class="t-xs" data-from="supervisor" data-to="reviewer" x="690" y="240">review request</text>
+              <text class="t-xs" data-from="gate" data-to="supervisor" x="478" y="238">pass · codes</text>
+              <text class="t-xs" data-from="supervisor" data-to="delivery" x="612" y="96">accepted SHA-256</text>
+              <text class="t-xs" data-from="memory" data-to="context" x="289" y="234" text-anchor="end">retrieval</text>
+              <text class="t-xs" data-from="worker" data-to="proxy" x="685" y="558" text-anchor="middle">provider API only</text>
+            </g>
+
+            <g aria-hidden="true">
+              <rect class="dg-box dg-box--model" x="800" y="25" width="160" height="50" rx="8" style="stroke-dasharray:2 3"/>
+              <text x="880" y="47" text-anchor="middle" class="t-strong">Your repository</text>
+              <text x="880" y="64" text-anchor="middle" class="t-xs">working tree only</text>
+              <rect class="dg-box" x="605" y="490" width="160" height="50" rx="8" style="stroke-dasharray:2 3"/>
+              <text x="685" y="512" text-anchor="middle" class="t-strong">Egress proxy</text>
+              <text x="685" y="529" text-anchor="middle" class="t-xs">deny by default, logged</text>
+            </g>
+
+            <g class="dg-legend" aria-hidden="true">
+              <rect class="dg-box dg-box--core" x="20" y="478" width="22" height="14" rx="3"/><text class="t-xs" x="50" y="490">Deterministic core</text>
+              <rect class="dg-box" x="190" y="478" width="22" height="14" rx="3"/><text class="t-xs" x="220" y="490">Deterministic code</text>
+              <rect class="dg-box dg-box--human" x="370" y="478" width="22" height="14" rx="3"/><text class="t-xs" x="400" y="490">Engineer: decides</text>
+              <rect class="dg-box dg-box--model" x="20" y="508" width="22" height="14" rx="3"/><text class="t-xs" x="50" y="520">Model: proposes, claims</text>
+              <rect class="dg-zone--jail" x="190" y="508" width="22" height="14" rx="3"/><text class="t-xs" x="220" y="520">Jail</text>
+              <rect class="dg-zone--held" fill="url(#a-hatch)" x="370" y="508" width="22" height="14" rx="3"/><text class="t-xs" x="400" y="520">Held out</text>
+            </g>
+
+            <g data-nodes>
+          <g data-node="engineer" aria-label="Engineer">
+            <rect class="dg-focus" x="211" y="21" width="168" height="58" rx="11"/>
+            <rect class="dg-box dg-box--human" x="215" y="25" width="160" height="50" rx="8"/>
+            <text x="295" y="47" text-anchor="middle" class="t-strong">Engineer</text>
+            <text x="295" y="64" text-anchor="middle" class="t-xs">decides</text>
+          </g>
+          <g data-node="interfaces" aria-label="Interfaces: Claude Code, T3 Code, CLI">
+            <rect class="dg-focus" x="406" y="21" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="410" y="25" width="160" height="50" rx="8"/>
+            <text x="490" y="47" text-anchor="middle" class="t-strong">Interfaces</text>
+            <text x="490" y="64" text-anchor="middle" class="t-xs">Claude Code · T3 · CLI</text>
+          </g>
+          <g data-node="delivery" aria-label="Delivery">
+            <rect class="dg-focus" x="601" y="21" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="605" y="25" width="160" height="50" rx="8"/>
+            <text x="685" y="47" text-anchor="middle" class="t-strong">Delivery</text>
+            <text x="685" y="64" text-anchor="middle" class="t-xs">exact, inspected</text>
+          </g>
+          <g data-node="reasoner" aria-label="Reasoner">
+            <rect class="dg-focus" x="16" y="141" width="168" height="58" rx="11"/>
+            <rect class="dg-box dg-box--model" x="20" y="145" width="160" height="50" rx="8"/>
+            <text x="100" y="167" text-anchor="middle" class="t-strong">Reasoner</text>
+            <text x="100" y="184" text-anchor="middle" class="t-xs">claude -p, no tools</text>
+          </g>
+          <g data-node="context" aria-label="Context assembler">
+            <rect class="dg-focus" x="211" y="141" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="215" y="145" width="160" height="50" rx="8"/>
+            <text x="295" y="167" text-anchor="middle" class="t-strong">Context assembler</text>
+            <text x="295" y="184" text-anchor="middle" class="t-xs">purpose-specific pack</text>
+          </g>
+          <g data-node="supervisor" aria-label="Master Supervisor">
+            <rect class="dg-focus" x="396" y="132" width="188" height="76" rx="11"/>
+            <rect class="dg-box dg-box--core" x="400" y="136" width="180" height="68" rx="8"/>
+            <text x="490" y="167" text-anchor="middle" class="t-strong">Master Supervisor</text>
+            <text x="490" y="184" text-anchor="middle" class="t-xs">journaled loop</text>
+          </g>
+          <g data-node="policy" aria-label="Policy">
+            <rect class="dg-focus" x="601" y="141" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="605" y="145" width="160" height="50" rx="8"/>
+            <text x="685" y="167" text-anchor="middle" class="t-strong">Policy</text>
+            <text x="685" y="184" text-anchor="middle" class="t-xs">may this run?</text>
+          </g>
+          <g data-node="learning" aria-label="Learning">
+            <rect class="dg-focus" x="16" y="256" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="20" y="260" width="160" height="50" rx="8"/>
+            <text x="100" y="282" text-anchor="middle" class="t-strong">Learning</text>
+            <text x="100" y="299" text-anchor="middle" class="t-xs">candidates only</text>
+          </g>
+          <g data-node="memory" aria-label="Memory">
+            <rect class="dg-focus" x="211" y="256" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="215" y="260" width="160" height="50" rx="8"/>
+            <text x="295" y="282" text-anchor="middle" class="t-strong">Memory</text>
+            <text x="295" y="299" text-anchor="middle" class="t-xs">scope · authority</text>
+          </g>
+          <g data-node="gate" aria-label="Completion gate">
+            <rect class="dg-focus" x="406" y="256" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="410" y="260" width="160" height="50" rx="8"/>
+            <text x="490" y="282" text-anchor="middle" class="t-strong">Completion gate</text>
+            <text x="490" y="299" text-anchor="middle" class="t-xs">is it done?</text>
+          </g>
+          <g data-node="reviewer" aria-label="Reviewer">
+            <rect class="dg-focus" x="601" y="256" width="168" height="58" rx="11"/>
+            <rect class="dg-box dg-box--model" x="605" y="260" width="160" height="50" rx="8"/>
+            <text x="685" y="282" text-anchor="middle" class="t-strong">Reviewer</text>
+            <text x="685" y="299" text-anchor="middle" class="t-xs">read-only, independent</text>
+          </g>
+          <g data-node="agentserver" aria-label="Agent Server">
+            <rect class="dg-focus" x="796" y="256" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="800" y="260" width="160" height="50" rx="8"/>
+            <text x="880" y="282" text-anchor="middle" class="t-strong">Agent Server</text>
+            <text x="880" y="299" text-anchor="middle" class="t-xs">OpenHands, pinned</text>
+          </g>
+          <g data-node="broker" aria-label="Experiment broker">
+            <rect class="dg-focus" x="16" y="371" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="20" y="375" width="160" height="50" rx="8"/>
+            <text x="100" y="397" text-anchor="middle" class="t-strong">Experiment broker</text>
+            <text x="100" y="414" text-anchor="middle" class="t-xs">trusted, outside jail</text>
+          </g>
+          <g data-node="judge" aria-label="Judge">
+            <rect class="dg-focus" x="211" y="371" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="215" y="375" width="160" height="50" rx="8"/>
+            <text x="295" y="397" text-anchor="middle" class="t-strong">Judge</text>
+            <text x="295" y="414" text-anchor="middle" class="t-xs">held out, frozen</text>
+          </g>
+          <g data-node="verification" aria-label="Verification">
+            <rect class="dg-focus" x="406" y="371" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="410" y="375" width="160" height="50" rx="8"/>
+            <text x="490" y="397" text-anchor="middle" class="t-strong">Verification</text>
+            <text x="490" y="414" text-anchor="middle" class="t-xs">jailed, exact candidate</text>
+          </g>
+          <g data-node="ledger" aria-label="Results ledger">
+            <rect class="dg-focus" x="601" y="371" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="605" y="375" width="160" height="50" rx="8"/>
+            <text x="685" y="397" text-anchor="middle" class="t-strong">Results ledger</text>
+            <text x="685" y="414" text-anchor="middle" class="t-xs">outcomes, signals</text>
+          </g>
+          <g data-node="launcher" aria-label="Launcher + jail">
+            <rect class="dg-focus" x="796" y="371" width="168" height="58" rx="11"/>
+            <rect class="dg-box" x="800" y="375" width="160" height="50" rx="8"/>
+            <text x="880" y="397" text-anchor="middle" class="t-strong">Launcher + jail</text>
+            <text x="880" y="414" text-anchor="middle" class="t-xs">Seatbelt profile</text>
+          </g>
+          <g data-node="worker" aria-label="Worker">
+            <rect class="dg-focus" x="796" y="486" width="168" height="58" rx="11"/>
+            <rect class="dg-box dg-box--model" x="800" y="490" width="160" height="50" rx="8"/>
+            <text x="880" y="512" text-anchor="middle" class="t-strong">Worker</text>
+            <text x="880" y="529" text-anchor="middle" class="t-xs">Claude Code</text>
+          </g>
+            </g>
+            <g data-packets></g>
+          </svg>
+        </div>
+        <p class="scroll-hint">Scroll sideways to see the whole diagram.</p>
+        <figcaption>Arrows show who talks to whom, as implemented in <code>src/</code>. <span class="js-only">Use Tab to reach the diagram and the arrow keys to move between components.</span></figcaption>
+      </figure>
+
+      <div class="comp-list" data-arch-details aria-live="polite">
+        <p class="hint no-js-only">Each component is described below.</p>
+        <article class="detail-panel" data-detail="engineer" id="comp-engineer">
+          <h3>Engineer</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Makes every decision that carries accountability: approves plan versions, answers material questions, accepts the exact artifact, dismisses findings with a disposition, classifies observations, accepts or rejects learned candidates.</dd></div>
+            <div><dt>Why it exists</dt><dd>Someone must be accountable for what reaches the repository. Models are not.</dd></div>
+            <div><dt>Inputs</dt><dd>Plans, questions, the exact patch and its SHA-256, findings, candidate lessons.</dd></div>
+            <div><dt>Outputs</dt><dd>Decisions bound to exact content: a plan version and digest, a question id, an artifact SHA-256.</dd></div>
+            <div><dt>Communication</dt><dd>The CLI. Claude Code, T3 and the dashboard cannot make protected decisions; they show the exact command to run.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>The only principal trusted for decisions. Agent V never commits, pushes or deploys; the engineer does.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="interfaces" id="comp-interfaces">
+          <h3>Interfaces: Claude Code · T3 Code · CLI</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Three entry points to one core. The native Claude Code CLI, started with <code>agent-v claude</code>, reaches Agent V through its MCP server (<code>src/mcp/</code>); T3 Code connects through an ACP front-end (<code>src/acp/</code>); the <code>agent-v</code> command (<code>src/cli.ts</code>) exposes every command. An optional patched Agent Canvas shows a read-only dashboard (<code>src/api/server.ts</code>). See <a href="#interfaces">One core, three interfaces</a>.</dd></div>
+            <div><dt>Why it exists</dt><dd>Engineers work in a coding harness, a chat client or a terminal. All of them must reach the same command layer and the same state without inventing their own orchestration.</dd></div>
+            <div><dt>Inputs</dt><dd>Engineer commands and conversation turns.</dd></div>
+            <div><dt>Outputs</dt><dd>Typed engine commands (<code>src/commands/</code>); progress read from the journal.</dd></div>
+            <div><dt>Communication</dt><dd>Claude Code over MCP on stdio (<code>agent-v mcp</code>); T3 over ACP on stdio (<code>agent-v acp</code>); the CLI in-process; Canvas over loopback HTTP GET with a session key.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Protected decisions are made only in the CLI. The Claude Code session has no file-edit tools and a sandboxed Bash. Free text is never an approval. The dashboard API is read-only.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="supervisor" id="comp-supervisor">
+          <h3>Master Supervisor</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>The composition root (<code>src/supervisor.ts</code>). It runs the loop: assemble context, ask the Reasoner for one action, validate it with policy, execute it through a journaled intent, observe the result.</dd></div>
+            <div><dt>Why it exists</dt><dd>Supervision must be deterministic, restartable and auditable. A model is none of these.</dd></div>
+            <div><dt>Inputs</dt><dd>Task text, engineer decisions, Reasoner actions, worker results, verification and review evidence.</dd></div>
+            <div><dt>Outputs</dt><dd>Journal entries, worker instructions, verification and review requests, deliveries, episodes.</dd></div>
+            <div><dt>Communication</dt><dd>Spawns the Reasoner; calls the Agent Server over REST; reads and writes the Agent V data directory (journals, memory, evidence).</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Trusted code. Task state is the reduction of an append-only, CRC-checked journal (<code>src/journal.ts</code>, <code>src/state.ts</code>), and durable budgets bound the loop.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="reasoner" id="comp-reasoner">
+          <h3>Reasoner</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Proposes the next action: INVESTIGATE, ASK_USER, PROPOSE_PLAN, DELEGATE, CONTINUE_SESSION, REQUEST_REVIEW, RUN_VERIFICATION, REVISE_PLAN, UPDATE_MEMORY, ESCALATE or COMPLETE.</dd></div>
+            <div><dt>Why it exists</dt><dd>Judgement about what to do next benefits from a capable model. Authority does not.</dd></div>
+            <div><dt>Inputs</dt><dd>A context pack on standard input.</dd></div>
+            <div><dt>Outputs</dt><dd>Exactly one schema-validated JSON action.</dd></div>
+            <div><dt>Communication</dt><dd><code>claude -p</code> with no tools, no settings and no session (<code>src/reasoner.ts</code>).</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Untrusted proposals. It cannot approve, waive evidence or change a rule, and its claims about the repository are not evidence.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="policy" id="comp-policy">
+          <h3>Policy</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Decides whether a proposed action may run in the current mode, and which engineer command is allowed in which state (<code>src/policy.ts</code>, <code>src/lifecycle.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>The Reasoner must not be able to talk its way past a rule.</dd></div>
+            <div><dt>Inputs</dt><dd>The proposed action, task state, binding memory, the repository lock.</dd></div>
+            <div><dt>Outputs</dt><dd>Allow, or a refusal with a reason.</dd></div>
+            <div><dt>Communication</dt><dd>Called in-process by the Supervisor. A refusal becomes an observation in the next context pack.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Deterministic. Example checks: every requirement has an acceptance criterion; each binding record is applied or its non-application justified; the touch set avoids protected surfaces.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="context" id="comp-context">
+          <h3>Context assembler</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Builds a pack for the current decision: planning, clarification, implementation, recovery, verification, review, completion or memory (<code>src/context/assembler.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>The Reasoner should see what its current decision needs, in priority order and within a bounded size.</dd></div>
+            <div><dt>Inputs</dt><dd>Task state, requirements, decisions, open findings, binding memory, repository facts, evidence.</dd></div>
+            <div><dt>Outputs</dt><dd>A secret-redacted, fenced context pack, and a section report logged for inspection.</dd></div>
+            <div><dt>Communication</dt><dd>A pure function called by the Supervisor; its output goes to the Reasoner on standard input.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Mandatory content is never truncated. Beyond the hard ceiling the Reasoner is not called and the task escalates. Untrusted text is fenced so it cannot impersonate instructions.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="memory" id="comp-memory">
+          <h3>Memory</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Scoped records with authority and applicability, and deterministic, explainable retrieval (<code>src/memory.ts</code>, <code>src/memory/retrieval.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>Knowledge, decisions and precedents should outlive a conversation without becoming unaccountable.</dd></div>
+            <div><dt>Inputs</dt><dd>Engineer records, verified episodes after inspected delivery, accepted learning candidates.</dd></div>
+            <div><dt>Outputs</dt><dd>Policies, binding rules, knowledge and precedents for a task, each with the reason it was or was not included.</dd></div>
+            <div><dt>Communication</dt><dd>Markdown files in the Agent V data directory, changed only through a write-ahead op log.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Only engineer-authority defaults and rules bind. Candidates never bind. Nothing is widened to a broader scope automatically.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="agentserver" id="comp-agentserver">
+          <h3>Agent Server</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Hosts worker conversations: create, queue, run, snapshot. This is the OpenHands Agent Server at a pinned version.</dd></div>
+            <div><dt>Why it exists</dt><dd>An established host for agent conversations lets Agent V concentrate on supervision.</dd></div>
+            <div><dt>Inputs</dt><dd>REST calls from the Supervisor; instructions tagged with a nonce.</dd></div>
+            <div><dt>Outputs</dt><dd>Conversation events and status, used to reconcile every dispatch.</dd></div>
+            <div><dt>Communication</dt><dd>REST on loopback. It starts the launcher as its ACP agent command.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Runs natively on macOS. The only command it starts is the launcher wrapped in <code>sandbox-exec</code>, so workers never run unjailed.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="launcher" id="comp-launcher">
+          <h3>Launcher + jail</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>The only process the Agent Server starts (<code>src/worker/launcher.ts</code>). It verifies the pinned adapter, applies the per-worker Seatbelt profile (<code>src/worker/jail.ts</code>), tracks process trees and records the worker's reported model.</dd></div>
+            <div><dt>Why it exists</dt><dd>Isolation must be enforced by the operating system, not requested in a prompt.</dd></div>
+            <div><dt>Inputs</dt><dd>The ACP command from the Agent Server; the generated jail profile.</dd></div>
+            <div><dt>Outputs</dt><dd>A jailed ACP session for the worker, reloaded after restarts.</dd></div>
+            <div><dt>Communication</dt><dd>An ACP relay between the Agent Server and Claude Code.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Default-deny reads under <code>$HOME</code>; writes only to the workspace and private directories; network only through the egress proxy; credentials, Agent V state and held-out roots always denied.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="worker" id="comp-worker">
+          <h3>Worker</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Implements: edits the isolated task workspace and writes tests.</dd></div>
+            <div><dt>Why it exists</dt><dd>The implementation itself is best done by a capable coding agent: Claude Code.</dd></div>
+            <div><dt>Inputs</dt><dd>One instruction at a time, written ahead in the journal with a nonce.</dd></div>
+            <div><dt>Outputs</dt><dd>A candidate change in the workspace, and claims about it.</dd></div>
+            <div><dt>Communication</dt><dd>An ACP session through the launcher. Network only through the egress proxy to the provider API.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Untrusted. A claim of completion is an observation. If anyone else types into a supervised conversation, the task is suspended: there is no silent competition.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="verification" id="comp-verification">
+          <h3>Verification</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Runs the project's verification commands in the jail on a snapshot of the exact candidate, then analyses the test reports (<code>src/verify.ts</code>, <code>src/evidence/tests.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>"Tests pass" must be established by the Supervisor, about exactly the code that would be delivered.</dd></div>
+            <div><dt>Inputs</dt><dd>The candidate's state, the project's verify command and report paths.</dd></div>
+            <div><dt>Outputs</dt><dd>Evidence: exit codes, executed tests, which tests are new or changed, assertions, integrity and scope checks.</dd></div>
+            <div><dt>Communication</dt><dd>A jailed subprocess started by the Supervisor.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>A zero exit code alone is not test evidence. Verification of a different state is stale and does not count.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="reviewer" id="comp-reviewer">
+          <h3>Reviewer</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>An independent, read-only review of the candidate: does each cited test really cover its criterion, and are there defects? (<code>src/evidence/review.ts</code>)</dd></div>
+            <div><dt>Why it exists</dt><dd>Tests can pass while missing the point. A second opinion on coverage catches that.</dd></div>
+            <div><dt>Inputs</dt><dd>The exact candidate and the approved criteria.</dd></div>
+            <div><dt>Outputs</dt><dd>Per-criterion coverage and findings. A blocking finding stays open until a review of changed code confirms the fix, or the engineer dismisses it.</dd></div>
+            <div><dt>Communication</dt><dd>A separate, read-only worker.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>A review that modifies the repository is rejected. Its opinion is never the only basis for evaluation scores.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="gate" id="comp-gate">
+          <h3>Completion gate</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Decides whether work is done (<code>src/evidence/gate.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>"Done" must be a deterministic judgement over evidence, not a model's word.</dd></div>
+            <div><dt>Inputs</dt><dd>The approved plan, verification, test analysis, reviews, open findings, worker quiescence.</dd></div>
+            <div><dt>Outputs</dt><dd>Pass, or structured problems with codes such as <code>TESTS_NOT_EXECUTED</code>, <code>TEST_NOT_NEW_OR_CHANGED</code>, <code>REVIEW_SCOPE_MISMATCH</code> or <code>FINDING_OPEN</code>.</dd></div>
+            <div><dt>Communication</dt><dd>Called by the Supervisor when the Reasoner proposes COMPLETE. Rejections go back to the Reasoner.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>It cannot be waived by a model. A repeated identical rejection escalates to the engineer instead of looping.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="delivery" id="comp-delivery">
+          <h3>Delivery</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Applies the exact accepted artifact to the engineer's working tree (<code>src/workspace/workspace.ts</code>, <code>src/orchestration/delivery.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>What the engineer accepted must be exactly what lands.</dd></div>
+            <div><dt>Inputs</dt><dd>The engineer's acceptance, carrying the artifact's SHA-256.</dd></div>
+            <div><dt>Outputs</dt><dd>Changed files in the working tree, inspected afterwards.</dd></div>
+            <div><dt>Communication</dt><dd>A write-ahead record, then apply, then inspect.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Working tree only, never the index, refs or history; only if the checkout still equals the task's baseline. Changes to host-execution surfaces such as Git hooks need explicit acknowledgement. An interrupted delivery is inspected, never re-applied blindly.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="ledger" id="comp-ledger">
+          <h3>Results ledger</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Records outcomes per task: interventions, post-gate signals, integration status and metrics (<code>src/ledger.ts</code>, <code>src/metrics.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>Whether the system helps has to be measured, including how often a human had to step in.</dd></div>
+            <div><dt>Inputs</dt><dd>Gate results, engineer decisions, change requests after the gate.</dd></div>
+            <div><dt>Outputs</dt><dd>Ledger entries, per-task metrics, and observations awaiting classification.</dd></div>
+            <div><dt>Communication</dt><dd>Files in the Agent V data directory.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>The agent may propose a classification; only the engineer confirms one. Mechanical approvals inside experiments are counted separately and never as the engineer's.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="learning" id="comp-learning">
+          <h3>Learning</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Experiential learning: extracts candidate lessons from a task's journal and the engineer's classifications, consolidates repeated lessons, and lists records for reconsideration (<code>src/learning/</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>The same correction should not have to be given twice.</dd></div>
+            <div><dt>Inputs</dt><dd>Task journals, engineer decisions, confirmed classifications.</dd></div>
+            <div><dt>Outputs</dt><dd>Candidates with evidence, provenance, scope and uncertainty; withheld signals with reasons; usage associations.</dd></div>
+            <div><dt>Communication</dt><dd>Writes candidate records through the memory store's op log.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Automatic extraction runs only in a home opted in as a disposable evaluation environment. Nothing binds without the engineer's <code>learn accept</code>.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="broker" id="comp-broker">
+          <h3>Experiment broker</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>The only channel between the experimental learner and anything trusted (<code>src/experiment/broker.ts</code>). It validates challenges, runs experiments with or without a skill bundle, and snapshots versions.</dd></div>
+            <div><dt>Why it exists</dt><dd>A learner must be able to experiment without being able to touch budgets, homes, commands or benchmarks.</dd></div>
+            <div><dt>Inputs</dt><dd>Request files from the learner's workspace: <code>validate</code>, <code>run</code>, <code>snapshot</code>, <code>status</code>.</dd></div>
+            <div><dt>Outputs</dt><dd>Objective results: oracle pass or fail, mutants killed by the supervised task's own tests, resources used.</dd></div>
+            <div><dt>Communication</dt><dd>A file mailbox. Each experiment is a real Agent V task in a fresh disposable home.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Trusted and outside the jail; budgets are its own and request fields cannot change them. An interrupted experiment is never re-run.</dd></div>
+          </dl>
+        </article>
+        <article class="detail-panel" data-detail="judge" id="comp-judge">
+          <h3>Judge</h3>
+          <dl>
+            <div><dt>Responsibility</dt><dd>Evaluates candidate skill bundles after learning ends, comparing no learning (A0), prescribed learning (A1) and self-organized learning (A2) (<code>src/experiment/judge.ts</code>).</dd></div>
+            <div><dt>Why it exists</dt><dd>Only held-out evaluation can say whether learning generalizes.</dd></div>
+            <div><dt>Inputs</dt><dd>Frozen bundles; held-out tasks with hidden oracles and curated mutants.</dd></div>
+            <div><dt>Outputs</dt><dd>Per-arm reports: correctness on near and far tasks, regression, mutants killed, human intervention, resources, model comparability.</dd></div>
+            <div><dt>Communication</dt><dd>Runs in its own root, frozen by manifest digest. Results go to the engineer, never to a learner.</dd></div>
+            <div class="boundary"><dt>Authority boundary</dt><dd>Unreadable to workers and learners. Unknown model identities never count as a match.</dd></div>
+          </dl>
+        </article>
+      </div>
+    </div>
+  </div>
+</section>

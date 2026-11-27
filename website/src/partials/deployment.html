@@ -1,0 +1,182 @@
+<section class="section" id="deployment" aria-labelledby="deploy-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>15</b> Deployment</p>
+      <h2 id="deploy-title">What runs where on your Mac</h2>
+      <p class="lede">The runtime is native macOS. Two launchd services stay up in the background; the engine runs only when work is started; a Claude Code session you start with <code>agent-v claude</code> brings its own <code>agent-v mcp</code> child process; your data lives in one private directory that outlives every service. Docker is used for one thing only: serving this documentation site. Select a part to see what it does.</p>
+    </div>
+
+    <div class="arch-layout arch-layout--deploy" data-deploy>
+      <figure class="figure-card">
+        <div class="figure-tools js-only">
+          <button type="button" class="icon-btn motion-only" data-motion-toggle aria-pressed="false" aria-label="Pause animation" title="Pause or play the animation">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><g class="i-pause" fill="currentColor"><rect x="2.5" y="2" width="3" height="10" rx="1"/><rect x="8.5" y="2" width="3" height="10" rx="1"/></g><path class="i-play" d="M3 2l9 5-9 5z" fill="currentColor" style="display:none"/></svg>
+          </button>
+        </div>
+        <div class="diagram-scroll">
+          <svg class="dg" viewBox="0 0 1000 765" role="group" aria-labelledby="deploy-svg-title deploy-svg-desc" data-deploy-svg>
+            <title id="deploy-svg-title">Agent V deployment on one Mac</title>
+            <desc id="deploy-svg-desc">Inside the macOS host, all native: the browser talks to T3 Code on 127.0.0.1:3774, a launchd service. T3 launches the Agent V ACP integration, agent-v acp, for each conversation, which sends typed commands to the Agent V engine. Separately, the Claude Code session you start with agent-v claude in your terminal runs its child process agent-v mcp, which submits and follows work and reads memory through the same engine. The engine takes protected decisions only from the agent-v CLI. It drives the OpenHands Agent Server on 127.0.0.1:18630, a launchd service, over REST; the Agent Server starts workers, each in its own Seatbelt jail, whose only network path is the egress proxy to the model provider API outside the host. The engine keeps memory and task state in the data directory ~/.agent-v and delivers only accepted artifacts to registered repositories, working tree only. Separately, an optional Docker Compose zone serves this website with nginx on 127.0.0.1:8080, documentation only.</desc>
+            <defs>
+              <marker id="d-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+            </defs>
+
+            <rect class="dg-zone--mac" x="10" y="20" width="980" height="595" rx="14"/>
+            <text class="dg-zone-label" x="28" y="46">macOS host · native processes</text>
+            <rect class="dg-zone--jail" x="756" y="409" width="218" height="102" rx="10"/>
+            <text class="dg-zone-label dg-zone-label--jail" x="962" y="426" text-anchor="end">Seatbelt jail per worker</text>
+            <rect class="dg-zone--docker" x="10" y="637" width="600" height="116" rx="14"/>
+            <text class="dg-zone-label dg-zone-label--docker" x="28" y="661">Docker Compose · optional · documentation only</text>
+
+            <g class="dg-edges">
+              <path class="dg-edge" data-from="browser" data-to="t3" d="M222,99 H266" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="t3" data-to="acp" d="M462,99 H506" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="acp" data-to="engine" d="M605,130 V294" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="cc" data-to="mcp" d="M865,130 V161" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="mcp" data-to="engine" d="M768,196 C722,196 676,228 676,294" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="cli" data-to="engine" d="M222,329 H506" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="engine" data-to="agentserver" d="M702,329 H766" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="agentserver" data-to="workers" d="M865,358 V433" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge dg-edge--dash" data-from="workers" data-to="proxy" d="M865,493 V537" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge dg-edge--dash" data-from="proxy" data-to="provider" d="M865,599 V661" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="engine" data-to="data" d="M605,370 V431" marker-end="url(#d-arrow)"/>
+              <path class="dg-edge" data-from="engine" data-to="repos" d="M540,370 C540,435 340,464 224,464" marker-end="url(#d-arrow)"/>
+            </g>
+            <g class="dg-elabels">
+              <text class="t-xs" data-from="t3" data-to="acp" x="484" y="88" text-anchor="middle">stdio</text>
+              <text class="t-xs" data-from="acp" data-to="engine" x="597" y="220" text-anchor="end">typed commands</text>
+              <text class="t-xs" data-from="cc" data-to="mcp" x="857" y="150" text-anchor="end">child process · stdio</text>
+              <text class="t-xs" data-from="mcp" data-to="engine" x="712" y="262">submit · follow · memory</text>
+              <text class="t-xs" data-from="cli" data-to="engine" x="364" y="319" text-anchor="middle">approve · answer · accept</text>
+              <text class="t-xs" data-from="engine" data-to="agentserver" x="734" y="319" text-anchor="middle">REST</text>
+              <text class="t-xs" data-from="agentserver" data-to="workers" x="873" y="387">jailed launcher</text>
+              <text class="t-xs" data-from="workers" data-to="proxy" x="873" y="529">only network path</text>
+              <text class="t-xs" data-from="proxy" data-to="provider" x="873" y="635">allowlisted, logged</text>
+              <text class="t-xs" data-from="engine" data-to="data" x="597" y="405" text-anchor="end">journals · memory</text>
+              <text class="t-xs" data-from="engine" data-to="repos" x="330" y="487" text-anchor="middle">accepted artifact only</text>
+            </g>
+
+            <g class="dg-legend" aria-hidden="true">
+              <rect class="dg-box dg-box--service" x="520" y="543" width="22" height="14" rx="3"/><text class="t-xs" x="550" y="555">launchd service</text>
+              <rect class="dg-box dg-box--human" x="520" y="569" width="22" height="14" rx="3"/><text class="t-xs" x="550" y="581">you act here</text>
+              <rect class="dg-box dg-box--model" x="650" y="543" width="22" height="14" rx="3"/><text class="t-xs" x="680" y="555">model</text>
+              <rect class="dg-box dg-box--core" x="650" y="569" width="22" height="14" rx="3"/><text class="t-xs" x="680" y="581">engine</text>
+            </g>
+
+            <g data-nodes>
+              <g data-node="browser" aria-label="Browser">
+                <rect class="dg-focus" x="26" y="66" width="198" height="66" rx="11"/>
+                <rect class="dg-box dg-box--human" x="30" y="70" width="190" height="58" rx="8"/>
+                <text x="125" y="95" text-anchor="middle" class="t-strong">Browser</text>
+                <text x="125" y="113" text-anchor="middle" class="t-xs">you, on this Mac</text>
+              </g>
+              <g data-node="t3" aria-label="T3 Code">
+                <rect class="dg-focus" x="266" y="66" width="198" height="66" rx="11"/>
+                <rect class="dg-box dg-box--service" x="270" y="70" width="190" height="58" rx="8"/>
+                <text x="365" y="95" text-anchor="middle" class="t-strong">T3 Code</text>
+                <text x="365" y="113" text-anchor="middle" class="t-mono">127.0.0.1:3774</text>
+              </g>
+              <g data-node="acp" aria-label="Agent V ACP integration">
+                <rect class="dg-focus" x="506" y="66" width="198" height="66" rx="11"/>
+                <rect class="dg-box" x="510" y="70" width="190" height="58" rx="8"/>
+                <text x="605" y="95" text-anchor="middle" class="t-strong">agent-v acp</text>
+                <text x="605" y="113" text-anchor="middle" class="t-xs">one per conversation</text>
+              </g>
+              <g data-node="cc" aria-label="Claude Code session">
+                <rect class="dg-focus" x="766" y="66" width="198" height="66" rx="11"/>
+                <rect class="dg-box dg-box--model" x="770" y="70" width="190" height="58" rx="8"/>
+                <text x="865" y="95" text-anchor="middle" class="t-strong">Claude Code session</text>
+                <text x="865" y="113" text-anchor="middle" class="t-mono">agent-v claude</text>
+              </g>
+              <g data-node="mcp" aria-label="Agent V MCP server">
+                <rect class="dg-focus" x="766" y="161" width="198" height="66" rx="11"/>
+                <rect class="dg-box" x="770" y="165" width="190" height="58" rx="8"/>
+                <text x="865" y="190" text-anchor="middle" class="t-strong">agent-v mcp</text>
+                <text x="865" y="208" text-anchor="middle" class="t-xs">one per session</text>
+              </g>
+              <g data-node="cli" aria-label="agent-v CLI">
+                <rect class="dg-focus" x="26" y="296" width="198" height="66" rx="11"/>
+                <rect class="dg-box dg-box--human" x="30" y="300" width="190" height="58" rx="8"/>
+                <text x="125" y="325" text-anchor="middle" class="t-strong">agent-v CLI</text>
+                <text x="125" y="343" text-anchor="middle" class="t-xs">protected decisions</text>
+              </g>
+              <g data-node="engine" aria-label="Agent V engine">
+                <rect class="dg-focus" x="506" y="294" width="198" height="80" rx="11"/>
+                <rect class="dg-box dg-box--core" x="510" y="298" width="190" height="72" rx="8"/>
+                <text x="605" y="323" text-anchor="middle" class="t-strong">Agent V engine</text>
+                <text x="605" y="341" text-anchor="middle" class="t-xs">lifecycle · policy · gates</text>
+                <text x="605" y="358" text-anchor="middle" class="t-xs">runs only when work starts</text>
+              </g>
+              <g data-node="agentserver" aria-label="OpenHands Agent Server">
+                <rect class="dg-focus" x="766" y="296" width="198" height="66" rx="11"/>
+                <rect class="dg-box dg-box--service" x="770" y="300" width="190" height="58" rx="8"/>
+                <text x="865" y="325" text-anchor="middle" class="t-strong">Agent Server</text>
+                <text x="865" y="343" text-anchor="middle" class="t-mono">127.0.0.1:18630</text>
+              </g>
+              <g data-node="repos" aria-label="Registered repositories">
+                <rect class="dg-focus" x="26" y="431" width="198" height="66" rx="11"/>
+                <rect class="dg-box" x="30" y="435" width="190" height="58" rx="8"/>
+                <text x="125" y="460" text-anchor="middle" class="t-strong">Your repositories</text>
+                <text x="125" y="478" text-anchor="middle" class="t-xs">working tree only</text>
+              </g>
+              <g data-node="data" aria-label="Data directory">
+                <rect class="dg-focus" x="506" y="431" width="198" height="66" rx="11"/>
+                <rect class="dg-box" x="510" y="435" width="190" height="58" rx="8"/>
+                <text x="605" y="460" text-anchor="middle" class="t-strong">~/.agent-v</text>
+                <text x="605" y="478" text-anchor="middle" class="t-xs">memory · tasks · state</text>
+              </g>
+              <g data-node="workers" aria-label="Isolated workers">
+                <rect class="dg-focus" x="766" y="431" width="198" height="64" rx="11"/>
+                <rect class="dg-box dg-box--model" x="770" y="435" width="190" height="56" rx="8"/>
+                <text x="865" y="459" text-anchor="middle" class="t-strong">Workers</text>
+                <text x="865" y="477" text-anchor="middle" class="t-xs">Claude Code, isolated</text>
+              </g>
+              <g data-node="proxy" aria-label="Egress proxy">
+                <rect class="dg-focus" x="766" y="537" width="198" height="64" rx="11"/>
+                <rect class="dg-box" x="770" y="541" width="190" height="56" rx="8"/>
+                <text x="865" y="565" text-anchor="middle" class="t-strong">Egress proxy</text>
+                <text x="865" y="583" text-anchor="middle" class="t-xs">deny by default, logged</text>
+              </g>
+              <g data-node="provider" aria-label="Model provider API">
+                <rect class="dg-focus" x="766" y="659" width="198" height="66" rx="11"/>
+                <rect class="dg-box dg-box--model" x="770" y="663" width="190" height="58" rx="8"/>
+                <text x="865" y="688" text-anchor="middle" class="t-strong">Model provider API</text>
+                <text x="865" y="706" text-anchor="middle" class="t-xs">your own account</text>
+              </g>
+              <g data-node="website" aria-label="Documentation website">
+                <rect class="dg-focus" x="26" y="671" width="238" height="66" rx="11"/>
+                <rect class="dg-box" x="30" y="675" width="230" height="58" rx="8"/>
+                <text x="145" y="700" text-anchor="middle" class="t-strong">This website</text>
+                <text x="145" y="718" text-anchor="middle" class="t-mono">nginx · 127.0.0.1:8080</text>
+              </g>
+            </g>
+            <text class="t-xs" x="290" y="701">Static files only. Not part of the runtime,</text>
+            <text class="t-xs" x="290" y="718">and not needed to use Agent V.</text>
+            <g data-packets></g>
+          </svg>
+        </div>
+        <p class="scroll-hint">Scroll sideways to see the whole diagram.</p>
+        <figcaption>Everything inside the large frame runs natively on macOS; nothing listens beyond <code>127.0.0.1</code>. <span class="js-only">Use Tab to reach the diagram and the arrow keys to move between parts.</span></figcaption>
+      </figure>
+
+      <div class="comp-list" data-deploy-details aria-live="polite">
+        <p class="hint no-js-only">Each part is described below.</p>
+        <article class="detail-panel" data-detail="browser"><h3>Browser</h3><p>Your own browser on the same Mac. It talks to T3 Code over loopback HTTP only. The first visit uses a one-time pairing link from <code>agent-v open</code>; after that, a bookmark. Closing it does not stop work.</p></article>
+        <article class="detail-panel" data-detail="t3"><h3>T3 Code · <code>127.0.0.1:3774</code> · launchd service</h3><p>The conversational front-end (MIT), pinned and installed into the data directory by setup. A launchd user agent started by <code>agent-v start</code>. Setup writes its settings so that Agent V is the only enabled provider and also handles title generation, so no other vendor's model is reachable from it. It is a user interface only: it holds no credentials and cannot make protected decisions by default.</p></article>
+        <article class="detail-panel" data-detail="acp"><h3>Agent V ACP integration · <code>agent-v acp</code></h3><p>T3 launches <code>agent-v acp</code> as a local subprocess for each conversation and talks to it over stdio using the Agent Client Protocol. It turns conversation turns into typed engine commands and shows progress from the task journal. It acts only in conversations opened in the Agent V control folder, and free text is never treated as a decision.</p></article>
+        <article class="detail-panel" data-detail="cc"><h3>Claude Code session · <code>agent-v claude</code></h3><p>The real, unmodified Claude Code CLI, started by you in a registered project from your terminal, with your own account. For that session only, Agent V adds its MCP server, a skill and enforcement settings: <code>Edit</code>, <code>Write</code> and <code>NotebookEdit</code> are denied, and Bash runs in Claude Code's sandbox, fail-closed, with writes to the repository and to Agent V's state denied. It is not a background service: it lives as long as your session, and <code>agent-v claude --resume</code> continues it.</p></article>
+        <article class="detail-panel" data-detail="mcp"><h3>Agent V MCP server · <code>agent-v mcp</code></h3><p>A child process of the Claude Code session, one per session, talking MCP over stdio. It lets the session read the project's context and memory, submit tasks (you confirm each submission; an identical resubmission returns the same task), follow them and validate whole-project specs. It exposes no protected decision and no memory write, and it refuses to run inside Agent V's own processes. Tasks live in the engine, so closing the session loses nothing.</p></article>
+        <article class="detail-panel" data-detail="engine"><h3>Agent V engine</h3><p>The task lifecycle, the Master Supervisor loop, policy, verification, review, the completion gate, delivery and memory. It is a command, not a daemon: <code>agent-v run</code> processes run only when work is started, from Claude Code, a T3 conversation or the CLI. Every external effect is journaled first, so a stopped run continues safely when it is started again, and nothing resumes on its own.</p></article>
+        <article class="detail-panel" data-detail="cli"><h3><code>agent-v</code> CLI · protected decisions</h3><p>The command in your terminal: runtime commands (<code>setup</code>, <code>start</code>, <code>stop</code>, <code>status</code>, <code>logs</code>, <code>doctor</code>, <code>autostart</code>, <code>open</code>, <code>claude</code>, <code>uninstall</code>) and every engine command. Protected decisions, such as approving a plan version, answering a question and accepting the exact artifact by its SHA-256, happen only here, and are re-checked under the task's lock.</p></article>
+        <article class="detail-panel" data-detail="agentserver"><h3>OpenHands Agent Server · <code>127.0.0.1:18630</code> · launchd service</h3><p>The pinned OpenHands Agent Server, run through uv, with a session key. It hosts worker conversations: create, queue, run, snapshot. The only command it starts is the Agent V launcher wrapped in <code>sandbox-exec</code>, so workers never run unjailed. That is why it runs natively: inside a container, the worker command could not be jailed.</p></article>
+        <article class="detail-panel" data-detail="workers"><h3>Isolated workers · Seatbelt jail per worker</h3><p>Claude Code workers, each in a macOS Seatbelt jail generated for that worker: default-deny reads under your home folder, writes only to the task workspace and private directories, credentials, Agent V state and held-out material always denied. A boundary self-test must pass before any worker starts; without a sandbox, Agent V refuses to run workers.</p></article>
+        <article class="detail-panel" data-detail="proxy"><h3>Egress proxy</h3><p>A loopback proxy that is the workers' only network path. Deny by default, a per-project allowlist, and every decision logged.</p></article>
+        <article class="detail-panel" data-detail="provider"><h3>Model provider API</h3><p>Outside your Mac. Reached through your own Claude Code installation and account, under the terms that apply to it. The Reasoner (<code>claude -p</code> with no tools) also uses your installation. Agent V does not include, resell or proxy any model access.</p></article>
+        <article class="detail-panel" data-detail="data"><h3>Data directory · <code>~/.agent-v</code></h3><p>Private (mode 0700) and outside the source checkout: configuration, task journals, memory, projects, workspaces, the Agent Server's state, T3 conversations and logs. It is independent of service lifetime: stopping, restarting or uninstalling the services keeps it. <code>AGENT_V_HOME</code> selects another location, for example a disposable demo.</p></article>
+        <article class="detail-panel" data-detail="repos"><h3>Registered repositories</h3><p>Registered once with <code>agent-v project add</code>. Your checkout is never the workspace: each task works in an isolated workspace from a clean baseline. Only the exact accepted artifact is delivered, to the working tree only (never the index, refs or history), and only if the checkout still equals the task's baseline. Agent V never commits or pushes.</p></article>
+        <article class="detail-panel" data-detail="website"><h3>This website · Docker · documentation only</h3><p>An optional Docker Compose service that serves this static site with a pinned nginx image on <code>127.0.0.1:8080</code>: read-only root filesystem, all capabilities dropped, resource limits, no backend. It is not part of the runtime. The runtime is not containerized because a container is not an equivalent sandbox for the workers.</p>
+          <div class="cmd"><pre><code>docker compose up -d</code></pre></div><p style="margin:8px 0 0" class="muted">and <code>docker compose down</code> to stop it.</p></article>
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,8 @@
+{
+  "name": "supervisor-claude-agent-acp",
+  "private": true,
+  "description": "Pinned Claude ACP adapter for jailed Supervisor workers. Provisioned once by `supervisor adapter install`; never installed per worker.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.99.1"
+  }
+}

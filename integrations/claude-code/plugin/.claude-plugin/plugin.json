@@ -1,0 +1,6 @@
+{
+  "name": "agent-v",
+  "version": "1.0.0",
+  "description": "Agent V in Claude Code: submit and follow supervised engineering work, use the engineer's professional memory. Loaded by `agent-v claude` for one session (--plugin-dir); never installed globally.",
+  "license": "MIT"
+}

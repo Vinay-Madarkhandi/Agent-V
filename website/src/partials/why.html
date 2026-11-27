@@ -1,0 +1,45 @@
+<section class="section" id="why" aria-labelledby="why-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>01</b> What it is, and why we built it</p>
+      <h2 id="why-title">Coding agents produce changes. Someone still has to run the engineering.</h2>
+      <p class="lede">Used for serious work, coding agents leave the engineer doing the management around them: restating context, checking claims, re-running tests, remembering what went wrong last time and deciding when work is really done. Agent V takes over that management loop and leaves the decisions with the engineer.</p>
+    </div>
+
+    <div class="split">
+      <ol class="problems reveal" aria-label="Problems the system addresses">
+        <li><span class="n">01</span><div><h3>Fragmented context</h3><p>Each session starts from whatever the engineer remembers to paste in.</p><p class="fix">Purpose-specific context packs, with mandatory sections that are never truncated.</p></div></li>
+        <li><span class="n">02</span><div><h3>Repeated mistakes</h3><p>The same correction is given again in the next task, and the one after.</p><p class="fix">Engineer decisions become candidate lessons; accepted ones bind later plans.</p></div></li>
+        <li><span class="n">03</span><div><h3>No durable experience</h3><p>What happened, and why, disappears with the conversation.</p><p class="fix">Append-only, checksummed task journals and verified episodes of delivered work.</p></div></li>
+        <li><span class="n">04</span><div><h3>Continuous manual supervision</h3><p>Someone must watch every step to catch drift, loops and silent failures.</p><p class="fix">A deterministic loop with durable budgets that stops and asks when it needs a decision.</p></div></li>
+        <li><span class="n">05</span><div><h3>Inconsistent verification</h3><p>"Tests pass" is a claim, often about a different state of the code.</p><p class="fix">Verification run in a jail, bound to the exact candidate, then an independent review and a completion gate.</p></div></li>
+        <li><span class="n">06</span><div><h3>Poor cross-project transfer</h3><p>Useful lessons stay in one place, or leak where they do not belong.</p><p class="fix">Scoped memory with default-deny sharing; reusable knowledge is only ever proposed.</p></div></li>
+        <li><span class="n">07</span><div><h3>Compounding AI technical debt</h3><p>Unreviewed output accumulates faster than anyone can understand it.</p><p class="fix">New or changed tests for behaviour changes, no test weakening, and acceptance of one exact artifact at a time.</p></div></li>
+      </ol>
+
+      <div class="prose reveal">
+        <h3>What Agent V is</h3>
+        <p>Agent V provides governed professional intelligence and controlled engineering execution around existing AI coding harnesses. It is not another coding agent and not only a memory plugin. A deterministic engine plans with you, delegates implementation to isolated Claude Code workers, verifies and reviews their work itself, and asks you to decide. It runs on your Mac as two background services and the <code>agent-v</code> command, keeps its memory and task state in a private data directory, and is used from Claude Code, from T3 Code in the browser or from the terminal.</p>
+        <h3>Principles</h3>
+        <ul>
+          <li><strong>Models and harnesses change; knowledge stays portable.</strong> Professional memory is plain Markdown and JSON in your own data directory, independent of any model or interface.</li>
+          <li><strong>Experience shapes future decisions,</strong> but only what you confirm becomes a rule. Everything else stays evidence or a candidate.</li>
+          <li><strong>Verification and authorization do not depend on model instructions.</strong> Gates, exact-content decisions and the sandbox are enforced in code and by the operating system.</li>
+          <li><strong>Processes improve through observed evidence,</strong> not through assumption.</li>
+        </ul>
+        <p class="muted">The long-term goal is an autonomous software engineering system that learns from experience, develops reusable professional knowledge and investigates how to improve its own engineering methodology. Version 1 is its architecture, not evidence that the goal is achieved: see <a href="#status">Status</a>.</p>
+        <h3>More than a software factory</h3>
+        <p>A software factory optimizes the throughput of output: more tickets closed, more lines changed. This project optimizes something else: outcomes that an engineer can stand behind.</p>
+        <ul>
+          <li><strong>Accountability stays human.</strong> No model output can approve a plan, accept an artifact, waive evidence or change a rule.</li>
+          <li><strong>Evidence comes before claims.</strong> A worker saying "done" is an observation; the gate decides from verification and review of exactly that candidate.</li>
+          <li><strong>Experience is kept, carefully.</strong> The system records what happened and proposes what it might have learned. Only the engineer turns a proposal into knowledge.</li>
+          <li><strong>Methodology is a research question.</strong> Whether a model can improve how it works, not just what it produces, is studied with held-out evaluation rather than assumed.</li>
+        </ul>
+        <div class="callout">
+          <p><strong>Three commitments.</strong> The model proposes; deterministic code decides. Everything that matters is journaled, so every crash point has a defined recovery. The engineer decides, and each decision is bound to the exact content it was made on.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,5297 @@
+diff --git a/__tests__/components/features/sidebar/sidebar.test.tsx b/__tests__/components/features/sidebar/sidebar.test.tsx
+index 6446f9886..72063188b 100644
+--- a/__tests__/components/features/sidebar/sidebar.test.tsx
++++ b/__tests__/components/features/sidebar/sidebar.test.tsx
+@@ -23,6 +23,7 @@ import {
+ } from "#/context/navigation-context";
+ import { getPinnedHomeRouteKey } from "#/hooks/use-pinned-home-route";
+ import translations from "#/i18n/translation.json";
++import { SupervisorService } from "#/api/supervisor/supervisor.api";
+ 
+ const sidebarConversationListMockState = vi.hoisted(() => ({
+   renderNestedEscapeMenu: false,
+@@ -717,6 +718,27 @@ describe("Sidebar", () => {
+     ).toBeTruthy();
+   });
+ 
++  it("shows the Supervisor link only when the read-only Supervisor API answers", async () => {
++    const health = vi
++      .spyOn(SupervisorService, "health")
++      .mockRejectedValueOnce(new Error("not running"));
++    const { unmount } = renderSidebar("/conversations");
++    await waitFor(() => expect(health).toHaveBeenCalled());
++    expect(
++      screen.queryByTestId("sidebar-supervisor-link"),
++    ).not.toBeInTheDocument();
++    unmount();
++
++    health.mockResolvedValue({ ok: true, readOnly: true } as Awaited<
++      ReturnType<typeof SupervisorService.health>
++    >);
++    renderSidebar("/conversations");
++    expect(
++      await screen.findByTestId("sidebar-supervisor-link"),
++    ).toHaveAttribute("href", "/supervisor");
++    health.mockRestore();
++  });
++
+   it("hides the Factories link when the automation service has no factories", () => {
+     renderSidebar("/conversations");
+ 
+diff --git a/__tests__/components/features/supervisor/supervisor-dashboard.test.tsx b/__tests__/components/features/supervisor/supervisor-dashboard.test.tsx
+new file mode 100644
+index 000000000..082bf72d5
+--- /dev/null
++++ b/__tests__/components/features/supervisor/supervisor-dashboard.test.tsx
+@@ -0,0 +1,279 @@
++import { screen, waitFor, within } from "@testing-library/react";
++import userEvent from "@testing-library/user-event";
++import { http, HttpResponse } from "msw";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { renderWithProviders } from "test-utils";
++import { server } from "#/mocks/node";
++import { SUPERVISOR_DEMO_HANDLERS } from "#/mocks/supervisor-handlers";
++import {
++  SUPERVISOR_DEMO_DETAIL,
++  SUPERVISOR_DEMO_TASKS,
++} from "#/fixtures/supervisor/supervisor-fixtures";
++import { I18nKey } from "#/i18n/declaration";
++import EventService from "#/api/event-service/event-service.api";
++import {
++  SupervisorOverviewPage,
++  SupervisorTaskPage,
++} from "#/components/features/supervisor/supervisor-page";
++import { supervisorCliHint } from "#/components/features/supervisor/supervisor-shared";
++import { summarizeJournalEntry } from "#/components/features/supervisor/supervisor-timeline-summary";
++import {
++  mergeJournalPage,
++  type SupervisorJournalView,
++} from "#/hooks/query/use-supervisor";
++import type { SupervisorJournalEntry } from "#/api/supervisor/supervisor.types";
++
++const entry = (seq: number, type = "observation"): SupervisorJournalEntry => ({
++  seq,
++  ts: "2026-11-25T09:00:00.000Z",
++  type,
++  data: { kind: "worker", summary: `step ${seq}` },
++});
++const view = (seqs: number[]): SupervisorJournalView => ({
++  entries: seqs.map((s) => entry(s)),
++  lastSeq: seqs.at(-1) ?? 0,
++  integrity: { status: "ok" },
++  resyncs: 0,
++});
++const page = (seqs: number[], lastSeq = seqs.at(-1) ?? 0) => ({
++  entries: seqs.map((s) => entry(s)),
++  lastSeq,
++  hasMore: false,
++  integrity: { status: "ok" as const },
++});
++
++afterEach(() => {
++  vi.restoreAllMocks();
++});
++
++describe("incremental journal merge", () => {
++  it("appends only the next contiguous records", () => {
++    const { view: v, resync } = mergeJournalPage(view([1, 2]), page([3, 4]));
++    expect(resync).toBe(false);
++    expect(v.entries.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
++  });
++
++  it("never patches over a gap, an overlap or a shorter journal: it rebuilds from the first record", () => {
++    for (const next of [
++      page([4, 5]),
++      page([2, 3]),
++      page([], 1),
++      page([3, 5]),
++    ]) {
++      const { view: v, resync } = mergeJournalPage(view([1, 2]), next);
++      expect(resync).toBe(true);
++      expect(v.entries).toEqual([]);
++      expect(v.resyncs).toBe(1);
++    }
++  });
++
++  it("keeps what is shown when nothing new arrived", () => {
++    const { view: v, resync } = mergeJournalPage(view([1, 2]), page([], 2));
++    expect(resync).toBe(false);
++    expect(v.entries.map((e) => e.seq)).toEqual([1, 2]);
++  });
++});
++
++describe("timeline and CLI guidance", () => {
++  it("summarizes records from their own data", () => {
++    expect(
++      summarizeJournalEntry({
++        ...entry(1, "mode.changed"),
++        data: { mode: "Executing", reason: "plan approved" },
++      }),
++    ).toBe("Executing · plan approved");
++    expect(
++      summarizeJournalEntry({
++        ...entry(2, "dispatch.state"),
++        data: { id: "d-1", state: "PROMPTING" },
++      }),
++    ).toBe("d-1 · PROMPTING");
++  });
++
++  it("points every decision to the CLI (Slice 1 changes nothing)", () => {
++    expect(
++      supervisorCliHint("t-x", { kind: "plan-approval", ref: "plan-v2" }).join(
++        " ",
++      ),
++    ).toMatch(/approve t-x --plan 2.*reject t-x "<correction>" --plan 2/);
++    expect(supervisorCliHint("t-x", { kind: "questions" })[0]).toMatch(
++      /answer t-x <questionId>/,
++    );
++    expect(supervisorCliHint("t-x", { kind: "review" }).join(" ")).toMatch(
++      /patch t-x.*accept t-x --artifact/,
++    );
++  });
++});
++
++describe("Supervisor overview page", () => {
++  it("explains how to start the dashboard API when it is not running", async () => {
++    renderWithProviders(<SupervisorOverviewPage />);
++    expect(await screen.findByTestId("supervisor-unavailable")).toBeVisible();
++  });
++
++  it("shows tasks by state, what awaits you with its CLI command, health and the latest subscription reading", async () => {
++    const seenKeys: (string | null)[] = [];
++    server.use(
++      http.get("*/api/supervisor/tasks", ({ request }) => {
++        seenKeys.push(request.headers.get("X-Session-API-Key"));
++        return HttpResponse.json({ tasks: SUPERVISOR_DEMO_TASKS });
++      }),
++      ...SUPERVISOR_DEMO_HANDLERS,
++    );
++    renderWithProviders(<SupervisorOverviewPage />);
++    const awaiting = await screen.findByTestId("supervisor-awaiting");
++    expect(within(awaiting).getByText("Add an info endpoint")).toBeVisible();
++    expect(
++      within(awaiting).getByTestId("supervisor-cli-hint"),
++    ).toHaveTextContent("approve t-demoawait001");
++    expect(
++      within(screen.getByTestId("supervisor-group-active")).getByText(
++        "Add a status endpoint",
++      ),
++    ).toBeVisible();
++    expect(
++      within(screen.getByTestId("supervisor-group-done")).getByText(
++        "Add a version endpoint",
++      ),
++    ).toBeVisible();
++    expect(screen.getByTestId("supervisor-agent-server-status")).toBeVisible();
++    expect(screen.getByTestId("supervisor-subscription")).toBeVisible();
++    expect(seenKeys.length).toBeGreaterThan(0);
++  });
++
++  it("reports a corrupt journal instead of hiding the task", async () => {
++    server.use(
++      http.get("*/api/supervisor/tasks", () =>
++        HttpResponse.json({
++          tasks: [
++            {
++              id: "t-corrupt00001",
++              lastSeq: 0,
++              workers: { total: 0, active: 0 },
++              integrity: {
++                status: "corrupt",
++                detail: "checksum mismatch",
++                line: 2,
++              },
++            },
++          ],
++        }),
++      ),
++      ...SUPERVISOR_DEMO_HANDLERS,
++    );
++    renderWithProviders(<SupervisorOverviewPage />);
++    expect(
++      (await screen.findAllByTestId("supervisor-integrity-corrupt"))[0],
++    ).toHaveTextContent(I18nKey.SUPERVISOR$INTEGRITY_CORRUPT);
++  });
++});
++
++describe("Supervisor task page", () => {
++  it("shows requirements, the plan, assumptions and acceptance criteria", async () => {
++    server.use(...SUPERVISOR_DEMO_HANDLERS);
++    renderWithProviders(<SupervisorTaskPage taskId="t-demoawait001" />);
++    expect(
++      await screen.findByTestId("supervisor-requirement-R1"),
++    ).toBeVisible();
++    const criteria = screen.getByTestId("supervisor-criteria");
++    expect(within(criteria).getByText(/AC1 r1 \[test\]/)).toBeVisible();
++    expect(
++      screen.getByText(/JSON fields are name and description/),
++    ).toBeVisible();
++    expect(screen.getByTestId("supervisor-cli-hint")).toHaveTextContent(
++      "reject t-demoawait001",
++    );
++  });
++
++  it("follows the journal and hides bookkeeping records unless asked", async () => {
++    server.use(...SUPERVISOR_DEMO_HANDLERS);
++    const user = userEvent.setup();
++    renderWithProviders(<SupervisorTaskPage taskId="t-demoawait001" />);
++    await user.click(await screen.findByTestId("supervisor-tab-timeline"));
++    expect(await screen.findByTestId("supervisor-journal-4")).toBeVisible();
++    expect(screen.queryByTestId("supervisor-journal-3")).toBeNull(); // budget.used
++    await user.click(screen.getByTestId("supervisor-show-bookkeeping"));
++    expect(screen.getByTestId("supervisor-journal-3")).toBeVisible();
++    expect(screen.getByTestId("supervisor-reasoning-1")).toHaveTextContent(
++      "ASK_USER",
++    );
++  });
++
++  it("renders a worker conversation read-only, and shows one from another Agent Server as unavailable", async () => {
++    const worker = {
++      conversationId: "c-worker-1",
++      role: "implementer",
++      engine: "claude",
++      status: "active",
++      readOnly: false,
++      createdAt: "2026-11-25T09:00:00.000Z",
++      acpSessionId: "acp-1",
++      retired: false,
++    };
++    server.use(
++      http.get("*/api/supervisor/tasks/:taskId", () =>
++        HttpResponse.json({
++          ...SUPERVISOR_DEMO_DETAIL,
++          workers: [
++            worker,
++            { ...worker, conversationId: "c-elsewhere", retired: true },
++          ],
++        }),
++      ),
++      ...SUPERVISOR_DEMO_HANDLERS,
++    );
++    vi.spyOn(EventService, "searchEvents").mockImplementation(async (id) => {
++      if (id === "c-elsewhere") throw new Error("Not Found");
++      return {
++        items: [
++          {
++            id: "e1",
++            kind: "MessageEvent",
++            source: "agent",
++            timestamp: "2026-11-25T09:00:00.000Z",
++            llm_message: {
++              role: "assistant",
++              content: [{ type: "text", text: "Implemented the endpoint" }],
++            },
++          },
++        ] as never,
++        next_page_id: null,
++      };
++    });
++    const user = userEvent.setup();
++    renderWithProviders(<SupervisorTaskPage taskId="t-demoawait001" />);
++    await user.click(await screen.findByTestId("supervisor-tab-workers"));
++    const [first, second] = screen.getAllByTestId(
++      "supervisor-toggle-conversation",
++    );
++    await user.click(first);
++    const conversation = await screen.findByTestId("supervisor-conversation");
++    expect(conversation).toBeVisible();
++    expect(within(conversation).queryByRole("textbox")).toBeNull(); // read-only: no composer
++    await user.click(second);
++    expect(
++      await screen.findByTestId("supervisor-conversation-unavailable"),
++    ).toBeVisible();
++  });
++
++  it("shows budgets and states that worker tokens are not measured", async () => {
++    server.use(...SUPERVISOR_DEMO_HANDLERS);
++    const user = userEvent.setup();
++    renderWithProviders(<SupervisorTaskPage taskId="t-demoawait001" />);
++    await user.click(await screen.findByTestId("supervisor-tab-resources"));
++    expect(screen.getByTestId("supervisor-worker-tokens")).toHaveTextContent(
++      I18nKey.SUPERVISOR$NOT_MEASURED,
++    );
++    expect(screen.getByTestId("supervisor-reasoner-tokens")).toHaveTextContent(
++      "4 / 3721 / 4750 / 13971",
++    );
++  });
++
++  it("says so when the task does not exist", async () => {
++    server.use(...SUPERVISOR_DEMO_HANDLERS);
++    renderWithProviders(<SupervisorTaskPage taskId="t-nosuchtask1" />);
++    await waitFor(() =>
++      expect(screen.getByTestId("supervisor-task-not-found")).toBeVisible(),
++    );
++  });
++});
+diff --git a/__tests__/scripts/dev-with-automation.test.ts b/__tests__/scripts/dev-with-automation.test.ts
+index 34c9e2f6d..27cefa032 100644
+--- a/__tests__/scripts/dev-with-automation.test.ts
++++ b/__tests__/scripts/dev-with-automation.test.ts
+@@ -20,7 +20,15 @@ import { homedir, tmpdir } from "node:os";
+ import path from "node:path";
+ import { setTimeout as delay } from "node:timers/promises";
+ import { fileURLToPath, pathToFileURL } from "node:url";
+-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
++import {
++  afterAll,
++  afterEach,
++  beforeAll,
++  describe,
++  expect,
++  it,
++  vi,
++} from "vitest";
+ import { server as mswServer } from "#/mocks/node";
+ import {
+   buildAgentServerAutomationEnv,
+@@ -1142,6 +1150,84 @@ describe("stack mode routing", () => {
+     expect(getRejectPrefixes(config)).toContain("/vscode");
+   });
+ 
++  it("routes /api/supervisor only when the read-only Supervisor API is opted in", async () => {
++    const off = await buildConfig({}, envWithIsolatedKeyPath());
++    expect(off.launchSupervisor).toBe(false);
++    expect(getLocalServiceRoutes(off).map(([prefix]) => prefix)).not.toContain(
++      "/api/supervisor",
++    );
++    expect(getRejectPrefixes(off)).toContain("/api/supervisor");
++
++    const on = await buildConfig(
++      {},
++      envWithIsolatedKeyPath({
++        OH_SUPERVISOR: "1",
++        OH_CANVAS_SAFE_SUPERVISOR_PORT: "19804",
++        // Agent V is a separate checkout; any existing file stands in for its CLI here.
++        OH_SUPERVISOR_CLI: fileURLToPath(import.meta.url),
++      }),
++    );
++    expect(on.supervisorRequested).toBe(true);
++    if (process.platform !== "darwin") {
++      // The Supervisor's sandbox is macOS Seatbelt: elsewhere it is skipped with a reason, never half-started.
++      expect(on.launchSupervisor).toBe(false);
++      expect(on.supervisorSkipReason).toMatch(/macOS/);
++      return;
++    }
++    expect(on.launchSupervisor).toBe(true);
++    const routes = Object.fromEntries(getLocalServiceRoutes(on));
++    const route = createRouter(routes);
++    // Longest-prefix matching keeps the Supervisor away from the agent-server's /api.
++    expect(route("/api/supervisor/tasks")).toBe("http://127.0.0.1:19804");
++    expect(route("/api/conversations")).toBe(
++      `http://127.0.0.1:${on.agentServerPort}`,
++    );
++    expect(getRejectPrefixes(on)).not.toContain("/api/supervisor");
++  });
++
++  it("skips the Supervisor API with a reason when its CLI cannot be found", async () => {
++    const cfg = await buildConfig(
++      {},
++      envWithIsolatedKeyPath({
++        OH_SUPERVISOR: "1",
++        OH_SUPERVISOR_CLI: "/nonexistent/agent-v/src/cli.ts",
++      }),
++    );
++    expect(cfg.launchSupervisor).toBe(false);
++    if (process.platform === "darwin") {
++      expect(cfg.supervisorSkipReason).toMatch(/OH_SUPERVISOR_CLI/);
++    }
++  });
++
++  it("never routes the loopback-only Supervisor API through a LAN or public ingress", async () => {
++    const lan = await buildConfig(
++      {},
++      envWithIsolatedKeyPath({ OH_SUPERVISOR: "1", OH_BIND_HOST: "0.0.0.0" }),
++    );
++    const pub = await buildConfig(
++      { public: true },
++      envWithIsolatedKeyPath({
++        OH_SUPERVISOR: "1",
++        LOCAL_BACKEND_API_KEY: "test-public-key",
++      }),
++    );
++    for (const config of [lan, pub]) {
++      expect(config.launchSupervisor).toBe(false);
++      expect(config.supervisorSkipReason).toMatch(/loopback-only/);
++      expect(getRejectPrefixes(config)).toContain("/api/supervisor");
++    }
++  });
++
++  it("does not start the Supervisor API in frontend-only mode", async () => {
++    const config = await buildConfig(
++      { frontendOnly: true },
++      envWithIsolatedKeyPath({ OH_SUPERVISOR: "1" }),
++    );
++    expect(config.launchSupervisor).toBe(false);
++    expect(config.supervisorSkipReason).toMatch(/frontend-only/);
++    expect(getRejectPrefixes(config)).toContain("/api/supervisor");
++  });
++
+   it("rejects mutually exclusive partial-stack modes", async () => {
+     await expect(
+       buildConfig(
+@@ -1345,6 +1431,7 @@ describe("dev-with-automation CLI", () => {
+       supervisor.stdout.on("data", capture);
+       supervisor.stderr.on("data", capture);
+ 
++      let cleanupError: unknown;
+       try {
+         const readyDeadline = Date.now() + 5_000;
+         while (!fixturePort && Date.now() < readyDeadline) {
+@@ -1396,10 +1483,13 @@ describe("dev-with-automation CLI", () => {
+           try {
+             process.kill(-fixturePid, "SIGKILL");
+           } catch (error) {
+-            if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
++            // Reported after cleanup, so a cleanup problem never masks the test failure itself.
++            if ((error as NodeJS.ErrnoException).code !== "ESRCH")
++              cleanupError = error;
+           }
+         }
+       }
++      if (cleanupError) throw cleanupError;
+     },
+     15_000,
+   );
+@@ -1973,3 +2063,109 @@ describe("buildMarsWebEnv", () => {
+     ).toEqual({ MARS_WEB: "0" });
+   });
+ });
++
++describe("frontend readiness", () => {
++  it("announces the UI and routes the browser only after the frontend dev server answers", async () => {
++    // Arrange: a stand-in for `npm run dev:frontend` whose server takes
++    // longer to start than the launcher used to wait (a cold Vite start).
++    const dir = mkdtempSync(path.join(tmpdir(), "frontend-ready-"));
++    const bin = path.join(dir, "bin");
++    mkdirSync(bin);
++    const fakeVite = path.join(dir, "fake-vite.mjs");
++    writeFileSync(
++      fakeVite,
++      [
++        'import http from "node:http";',
++        "setTimeout(() => {",
++        '  http.createServer((req, res) => res.end("fake vite " + req.url))',
++        "    .listen(Number(process.env.VITE_FRONTEND_PORT), process.env.VITE_BIND_HOST, () =>",
++        '      console.log("FAKE_VITE_LISTENING"));',
++        "}, 4000);",
++      ].join("\n"),
++    );
++    writeFileSync(
++      path.join(bin, "npm"),
++      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fakeVite)}\n`,
++      { mode: 0o755 },
++    );
++    const ports: number[] = [];
++    for (let i = 0; i < 2; i += 1) {
++      const probe = net.createServer();
++      await new Promise<void>((resolve) =>
++        probe.listen(0, "127.0.0.1", resolve),
++      );
++      ports.push((probe.address() as net.AddressInfo).port);
++      await new Promise((resolve) => probe.close(resolve));
++    }
++    const [ingressPort, vitePort] = ports;
++    const moduleUrl = pathToFileURL(
++      path.join(repoRoot, "scripts", "dev-with-automation.mjs"),
++    ).href;
++    const launcherScript = path.join(dir, "launch.mjs");
++    writeFileSync(
++      launcherScript,
++      [
++        `import { main } from ${JSON.stringify(moduleUrl)};`,
++        "main({ skipNpmCheck: true }).catch((error) => {",
++        '  console.log("FAILED:", error.message);',
++        "  process.exit(1);",
++        "});",
++      ].join("\n"),
++    );
++    const env: Record<string, string | undefined> = {
++      ...process.env,
++      PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
++      HOME: dir,
++      OH_CANVAS_SAFE_STATE_DIR: path.join(dir, "state"),
++      OH_SESSION_API_KEY_PATH: path.join(dir, "key.txt"),
++      OH_CANVAS_SAFE_VITE_PORT: String(vitePort),
++    };
++    // Under `npm test` the launcher would re-run npm through npm_execpath.
++    delete env.npm_execpath;
++    delete env.npm_node_execpath;
++    const launcher = spawn(
++      process.execPath,
++      [launcherScript, "--frontend-only", "--port", String(ingressPort)],
++      { cwd: repoRoot, env, stdio: ["ignore", "pipe", "pipe"], detached: true },
++    );
++    let output = "";
++    launcher.stdout.on("data", (chunk) => (output += chunk.toString()));
++    launcher.stderr.on("data", (chunk) => (output += chunk.toString()));
++    const exited = once(launcher, "exit");
++
++    try {
++      // Act: open the UI the moment the launcher announces it.
++      const deadline = Date.now() + 60_000;
++      while (!output.includes("Main UI") && Date.now() < deadline) {
++        if (output.includes("FAILED:")) break;
++        await delay(50);
++      }
++      expect(output).toContain("Main UI");
++      const outputAtBanner = output;
++      const response = await fetch(`http://127.0.0.1:${ingressPort}/`);
++
++      // Assert: the frontend was already up, so the page is the app, not a
++      // proxy error.
++      expect(outputAtBanner).toContain("FAKE_VITE_LISTENING");
++      expect(response.status).toBe(200);
++      expect(await response.text()).toBe("fake vite /");
++    } finally {
++      try {
++        process.kill(-launcher.pid!, "SIGINT");
++      } catch {
++        // already gone
++      }
++      const result = await Promise.race([
++        exited.then(() => "exit"),
++        delay(10_000).then(() => "timeout"),
++      ]);
++      if (result === "timeout") {
++        try {
++          process.kill(-launcher.pid!, "SIGKILL");
++        } catch {
++          // already gone
++        }
++      }
++    }
++  }, 90_000);
++});
+diff --git a/__tests__/scripts/ingress.test.ts b/__tests__/scripts/ingress.test.ts
+index dafd4bc96..150755659 100644
+--- a/__tests__/scripts/ingress.test.ts
++++ b/__tests__/scripts/ingress.test.ts
+@@ -1,4 +1,4 @@
+-import { createServer, request, type Server } from "node:http";
++import { Agent, createServer, request, type Server } from "node:http";
+ import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
+ import type { Duplex } from "node:stream";
+ import { spawn, type ChildProcess } from "node:child_process";
+@@ -273,6 +273,7 @@ describe("ingress proxy functionality", () => {
+   let backend1Port: number;
+   let backend2Port: number;
+   let ingressPort: number;
++  let ingressStderr = "";
+ 
+   beforeAll(async () => {
+     // Create mock backend 1
+@@ -310,6 +311,9 @@ describe("ingress proxy functionality", () => {
+       },
+     );
+ 
++    ingressProcess.stderr?.on("data", (chunk) => {
++      ingressStderr += String(chunk);
++    });
+     await waitForPort(ingressPort, ingressProcess);
+   });
+ 
+@@ -319,6 +323,35 @@ describe("ingress proxy functionality", () => {
+     await closeServer(backend2);
+   });
+ 
++  it("serves many requests over one keep-alive connection without accumulating socket listeners", async () => {
++    // A browser loading the Vite dev app sends ~1500 module requests over a
++    // handful of keep-alive connections.
++    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
++    const sockets = new Set<Socket>();
++    try {
++      for (let i = 0; i < 30; i += 1) {
++        await new Promise<void>((resolve, reject) => {
++          const req = request(
++            `${originForPort(ingressPort)}/api/keepalive-${i}`,
++            { agent },
++            (res) => {
++              res.resume();
++              res.on("end", resolve);
++            },
++          );
++          req.on("socket", (socket) => sockets.add(socket as Socket));
++          req.on("error", reject);
++          req.end();
++        });
++      }
++    } finally {
++      agent.destroy();
++    }
++
++    expect(sockets.size).toBe(1);
++    expect(ingressStderr).not.toMatch(/MaxListenersExceededWarning/);
++  });
++
+   it("routes /api requests to backend1", async () => {
+     const response = await fetch(`${originForPort(ingressPort)}/api/test`);
+     const data = await response.json();
+@@ -356,6 +389,34 @@ describe("ingress proxy functionality", () => {
+     expect(data.path).toBe("/api/test?foo=bar&baz=123");
+   });
+ 
++  it("names the connection failure when a localhost backend is not listening yet", async () => {
++    // The launcher routes the frontend to http://localhost:<vite port>; Node
++    // reports a refused dual-stack connect as an AggregateError whose message
++    // is empty, which used to produce a 502 page reading only "Bad Gateway: ".
++    const downPort = await getFreePort();
++    const ingressPort = await getFreePort();
++    const ingress = spawn(
++      process.execPath,
++      [
++        ingressScript,
++        "--port",
++        ingressPort.toString(),
++        "--default",
++        `http://localhost:${downPort}`,
++      ],
++      { cwd: repoRoot, stdio: ["ignore", "pipe", "pipe"] },
++    );
++    await waitForPort(ingressPort, ingress);
++
++    try {
++      const response = await fetch(`${originForPort(ingressPort)}/`);
++      expect(response.status).toBe(502);
++      expect(await response.text()).toMatch(/ECONNREFUSED/);
++    } finally {
++      await stopChild(ingress);
++    }
++  });
++
+   it("returns 502 when backend is unavailable", async () => {
+     // Start a fresh ingress pointing to a non-existent backend
+     const badBackendPort = await getFreePort();
+@@ -812,3 +873,39 @@ describe("ingress --no-referrer-prefix", () => {
+     expect(response.headers.get("referrer-policy")).toBeNull();
+   });
+ });
++
++describe("proxy client socket idle timeout", () => {
++  it("still closes a client connection that stays idle while the upstream never answers", async () => {
++    const { createProxyHandlers } =
++      await import("../../scripts/proxy-utils.mjs");
++    const stalled = createServer(() => {
++      // Never responds.
++    });
++    const stalledPort = await listenOnLoopback(stalled);
++    const proxy = createProxyHandlers({
++      label: "idle-timeout-test",
++      timeout: 300,
++      proxyTimeout: 0,
++    });
++    const front = createServer((req, res) =>
++      proxy.proxyHttp(req, res, originForPort(stalledPort)),
++    );
++    const frontPort = await listenOnLoopback(front);
++    try {
++      const closedAfterMs = await new Promise<number>((resolve) => {
++        const started = Date.now();
++        const req = request(`${originForPort(frontPort)}/slow`);
++        req.on("error", () => resolve(Date.now() - started));
++        req.on("close", () => resolve(Date.now() - started));
++        req.end();
++      });
++      expect(closedAfterMs).toBeGreaterThanOrEqual(250);
++      expect(closedAfterMs).toBeLessThan(5000);
++    } finally {
++      front.closeAllConnections();
++      stalled.closeAllConnections();
++      await closeServer(front);
++      await closeServer(stalled);
++    }
++  });
++});
+diff --git a/config/defaults.json b/config/defaults.json
+index 229386231..0f421ff13 100644
+--- a/config/defaults.json
++++ b/config/defaults.json
+@@ -19,6 +19,8 @@
+   "ports": {
+     "agentServer": 18000,
+     "automation": 18001,
++    "_supervisorComment": "Read-only Supervisor dashboard API (opt-in with OH_SUPERVISOR=1; macOS only). Binds 127.0.0.1 and is reached through the ingress at /api/supervisor.",
++    "supervisor": 18002,
+     "proxy": 8000,
+     "_vscodeComment": "Port the bundled editor binds to inside the container; agent-server's own default. Only the Docker entrypoint reads this — the npm launchers derive the editor port from the agent-server port so several stacks can run side by side. It is never published: the editor is reached through paths.vscodeBasePath on the proxy port.",
+     "vscode": 8001
+diff --git a/scripts/check-translation-completeness.cjs b/scripts/check-translation-completeness.cjs
+index c2edd97f6..4cab0410a 100755
+--- a/scripts/check-translation-completeness.cjs
++++ b/scripts/check-translation-completeness.cjs
+@@ -13,6 +13,11 @@ const path = require('path');
+ // protocol/technical terms, placeholder-only format strings). Add a key here
+ // only when the English value is genuinely correct for all languages.
+ const IDENTICAL_VALUE_ALLOWLIST = new Set([
++  // Product names: the Supervisor and the Agent Server keep their names in every language.
++  'SUPERVISOR$HEALTH_AGENT_SERVER',
++  'SUPERVISOR$HEALTH_SUPERVISOR',
++  'SUPERVISOR$NAV_LABEL',
++  'SUPERVISOR$TITLE',
+   'ACTION_MESSAGE$ACP_TOOL',
+   'API$TAVILY_KEY_EXAMPLE',
+   'API$TVLY_KEY_EXAMPLE',
+diff --git a/scripts/dev-with-automation.mjs b/scripts/dev-with-automation.mjs
+index aa8a7866f..0a0ec6c97 100644
+--- a/scripts/dev-with-automation.mjs
++++ b/scripts/dev-with-automation.mjs
+@@ -113,6 +113,11 @@ const DEFAULT_AUTOMATION_VERSION = SHARED_DEFAULTS.versions.automation;
+ const DEFAULT_AUTOMATION_SDK_VERSION = SHARED_DEFAULTS.versions.agentServer;
+ const DEFAULT_BACKEND_PORT = SHARED_DEFAULTS.ports.agentServer;
+ const DEFAULT_AUTOMATION_PORT = SHARED_DEFAULTS.ports.automation;
++const DEFAULT_SUPERVISOR_PORT = SHARED_DEFAULTS.ports.supervisor;
++// Agent V is a separate local engine with its own CLI (agent-v); the launcher
++// only starts its read-only dashboard API when asked (OH_SUPERVISOR=1). It is macOS-only (Seatbelt) and is not part of
++// the published Canvas package. OH_SUPERVISOR_CLI points at its src/cli.ts (default: a `supervisor/` checkout here).
++const DEFAULT_SUPERVISOR_CLI = join(projectRoot, "supervisor", "src", "cli.ts");
+ const DEFAULT_POSTHOG_API_KEY = SHARED_DEFAULTS.telemetry.posthogApiKey;
+ const DEFAULT_POSTHOG_HOST = SHARED_DEFAULTS.telemetry.posthogHost;
+ 
+@@ -451,10 +456,36 @@ async function buildConfig(args, env = process.env) {
+     );
+   }
+ 
++  const supervisorCli = env.OH_SUPERVISOR_CLI || DEFAULT_SUPERVISOR_CLI;
+   const launchFrontend = !backendOnly;
+   const launchAgentServer = !frontendOnly;
+   const launchAutomation = !frontendOnly;
+   const isPublic = args.public;
++  const bindHost = resolveBindHost({
++    flag: args.host,
++    env:
++      env.OH_BIND_HOST ||
++      (env.OH_CONVERSATION_RUNTIME === "docker" ||
++      env.OH_CONVERSATION_RUNTIME_SELECTABLE === "1"
++        ? "0.0.0.0"
++        : undefined),
++  });
++  const supervisorRequested = ["1", "true", "yes"].includes(
++    String(env.OH_SUPERVISOR ?? "").toLowerCase(),
++  );
++  let supervisorSkipReason = null;
++  if (supervisorRequested && frontendOnly) {
++    supervisorSkipReason = "not available with --frontend-only";
++  } else if (supervisorRequested && (isPublic || !isLoopbackBind(bindHost))) {
++    // The dashboard API is loopback-only; never route it through an ingress
++    // that remote clients can reach.
++    supervisorSkipReason = `the dashboard API is loopback-only and Canvas is bound to ${bindHost}${isPublic ? " (--public)" : ""}`;
++  } else if (supervisorRequested && process.platform !== "darwin") {
++    supervisorSkipReason = "the Supervisor runs on macOS only";
++  } else if (supervisorRequested && !existsSync(supervisorCli)) {
++    supervisorSkipReason = `the Agent V CLI was not found at ${supervisorCli} (set OH_SUPERVISOR_CLI to <agent-v>/src/cli.ts)`;
++  }
++  const launchSupervisor = supervisorRequested && !supervisorSkipReason;
+ 
+   if (isPublic && frontendOnly) {
+     throw new Error("--public cannot be used with --frontend-only");
+@@ -480,6 +511,8 @@ async function buildConfig(args, env = process.env) {
+   const preferredAutomationPort =
+     parseInt(env.OH_CANVAS_SAFE_AUTOMATION_PORT, 10) || DEFAULT_AUTOMATION_PORT;
+   const preferredVitePort = parseInt(env.OH_CANVAS_SAFE_VITE_PORT, 10) || 3001;
++  const preferredSupervisorPort =
++    parseInt(env.OH_CANVAS_SAFE_SUPERVISOR_PORT, 10) || DEFAULT_SUPERVISOR_PORT;
+ 
+   // Fail fast if any preferred port for a service in this mode is already in
+   // use, so a second agent-canvas instance is detected (#16904).
+@@ -490,6 +523,9 @@ async function buildConfig(args, env = process.env) {
+   if (launchAutomation) {
+     requiredPorts.push({ name: "automation", port: preferredAutomationPort });
+   }
++  if (launchSupervisor) {
++    requiredPorts.push({ name: "supervisor", port: preferredSupervisorPort });
++  }
+ 
+   logStep("ports", "Checking ports...");
+   await assertPortsFree(requiredPorts);
+@@ -525,15 +561,6 @@ async function buildConfig(args, env = process.env) {
+     );
+   }
+ 
+-  const bindHost = resolveBindHost({
+-    flag: args.host,
+-    env:
+-      env.OH_BIND_HOST ||
+-      (env.OH_CONVERSATION_RUNTIME === "docker" ||
+-      env.OH_CONVERSATION_RUNTIME_SELECTABLE === "1"
+-        ? "0.0.0.0"
+-        : undefined),
+-  });
+   if (!isLoopbackBind(bindHost) && !isPublic && !args.allowLanSessionKey) {
+     logService(
+       "auth",
+@@ -569,6 +596,7 @@ async function buildConfig(args, env = process.env) {
+     // Service ports (internal)
+     agentServerPort: preferredBackendPort,
+     autoBackendPort: preferredAutomationPort,
++    supervisorPort: preferredSupervisorPort,
+     vitePort,
+     vscodePort,
+     // Prefix the editor is served under on the ingress origin. Carried on the
+@@ -605,6 +633,10 @@ async function buildConfig(args, env = process.env) {
+     launchFrontend,
+     launchAgentServer,
+     launchAutomation,
++    launchSupervisor,
++    supervisorCli,
++    supervisorRequested,
++    supervisorSkipReason,
+ 
+     verbose: args.verbose,
+     bindHost,
+@@ -826,6 +858,7 @@ async function waitForService(name, url, timeoutMs = 30000, proc = null) {
+ // ═══════════════════════════════════════════════════════════════════════════
+ 
+ const AUTOMATION_ROUTE_PREFIX = "/api/automation";
++const SUPERVISOR_ROUTE_PREFIX = "/api/supervisor";
+ const AGENT_SERVER_ROUTE_PREFIXES = [
+   "/api",
+   "/sockets",
+@@ -856,6 +889,15 @@ function getLocalServiceRoutes(config) {
+     ]);
+   }
+ 
++  // Longer than /api, so createRouter's longest-prefix match keeps it away from
++  // the agent-server. The API itself refuses non-loopback clients.
++  if (config.launchSupervisor) {
++    routes.push([
++      SUPERVISOR_ROUTE_PREFIX,
++      `http://127.0.0.1:${config.supervisorPort}`,
++    ]);
++  }
++
+   if (config.launchAgentServer) {
+     for (const prefix of AGENT_SERVER_ROUTE_PREFIXES) {
+       routes.push([prefix, getAgentServerBaseUrl(config)]);
+@@ -919,6 +961,9 @@ function getRejectPrefixes(config) {
+   if (!config.launchAutomation) {
+     prefixes.push(AUTOMATION_ROUTE_PREFIX);
+   }
++  if (!config.launchSupervisor) {
++    prefixes.push(SUPERVISOR_ROUTE_PREFIX);
++  }
+   if (!config.launchAgentServer) {
+     for (const prefix of AGENT_SERVER_ROUTE_PREFIXES) {
+       prefixes.push(prefix);
+@@ -937,6 +982,9 @@ function buildRejectPrefixArgs(prefixes) {
+   return prefixes.flatMap((prefix) => ["--reject-prefix", prefix]);
+ }
+ 
++/** How long the launcher waits for the Vite dev server before routing to it. */
++const VITE_READY_TIMEOUT_MS = 180_000;
++
+ function getFrontendBackend(config) {
+   return config.launchFrontend ? `http://localhost:${config.vitePort}` : null;
+ }
+@@ -1482,6 +1530,38 @@ export function buildMarsWebEnv(role, config) {
+     : { MARS_WEB: "0" };
+ }
+ 
++/**
++ * The read-only Supervisor dashboard API (supervisor/src/cli.ts serve). It reads the Supervisor's own state
++ * ($SUPERVISOR_HOME, default ~/.agent-v) and authenticates the browser with the same session key as the
++ * agent-server and automation backend. It never changes Agent V state; the Agent V CLI does not depend on it.
++ */
++function startSupervisorApi(config) {
++  logService(
++    "supervisor",
++    `Starting the read-only dashboard API on port ${config.supervisorPort}...`,
++    c.green,
++  );
++  return spawnService(
++    "supervisor",
++    process.execPath,
++    [
++      "--no-warnings",
++      config.supervisorCli,
++      "serve",
++      "--port",
++      String(config.supervisorPort),
++    ],
++    {
++      cwd: projectRoot,
++      env: { OH_SUPERVISOR_API_KEY: config.sessionApiKey },
++      onUnexpectedExit: (reason) =>
++        logError(
++          `Agent V dashboard API stopped (${reason}); the rest of the stack and the Agent V CLI are unaffected`,
++        ),
++    },
++  );
++}
++
+ function startIngress(config, { onUnexpectedExit } = {}) {
+   logService("ingress", `Starting on port ${config.ingressPort}...`, c.yellow);
+ 
+@@ -1608,7 +1688,7 @@ function startVite(config) {
+   const frontendCommand = buildNpmScriptCommand("dev:frontend");
+   const viteEnv = buildViteFrontendEnv(config);
+ 
+-  spawnService("vite", frontendCommand.command, frontendCommand.args, {
++  return spawnService("vite", frontendCommand.command, frontendCommand.args, {
+     cwd: config.canvasPath,
+     env: viteEnv,
+     color: c.magenta,
+@@ -1769,6 +1849,14 @@ function printBanner(config) {
+       ) + `${c.green}${c.bold}║${c.reset}`,
+     );
+   }
++  if (config.launchSupervisor && config.launchFrontend) {
++    console.log(
++      ansiPadEnd(
++        `${c.green}${c.bold}║${c.reset}  Supervisor:   ${c.cyan}http://localhost:${config.ingressPort}/supervisor${c.reset}`,
++        BOX_INNER,
++      ) + `${c.green}${c.bold}║${c.reset}`,
++    );
++  }
+   console.log(
+     `${c.green}${c.bold}║${c.reset}                                                              ${c.green}${c.bold}║${c.reset}`,
+   );
+@@ -2013,7 +2101,19 @@ async function main(options = {}) {
+     ? startAutomationBackend(config)
+     : null;
+ 
++  // 3b. Start the read-only Supervisor dashboard API (opt-in)
++  if (config.launchSupervisor) {
++    startSupervisorApi(config);
++  } else if (config.supervisorRequested && config.supervisorSkipReason) {
++    logService(
++      "supervisor",
++      `Not started: ${config.supervisorSkipReason}`,
++      c.yellow,
++    );
++  }
++
+   // 4. Start frontend server (Vite dev server OR static server)
++  let viteProc = null;
+   if (config.launchFrontend) {
+     if (useStaticMode) {
+       superviseService(
+@@ -2022,12 +2122,25 @@ async function main(options = {}) {
+         { onFailure: onStackFailure },
+       );
+     } else {
+-      startVite(config);
++      viteProc = startVite(config);
+     }
+   }
+ 
+-  // 5. Wait for services to be ready
+-  await delay(2000);
++  // 5. Wait for services to be ready. A cold Vite start (i18n generation, a
++  // self-restart, dependency optimization) takes longer than a fixed delay;
++  // a browser sent to the ingress before Vite listens gets a 502 page that
++  // never recovers on its own. So wait until Vite answers on the address the
++  // ingress will use (`/@vite/client` needs no server-side render).
++  if (viteProc) {
++    await waitForService(
++      "vite",
++      `${getFrontendBackend(config)}/@vite/client`,
++      VITE_READY_TIMEOUT_MS,
++      viteProc,
++    );
++  } else {
++    await delay(2000);
++  }
+ 
+   // 6. Start ingress proxy (routes traffic only to running services)
+   superviseService("ingress", (hooks) => startIngress(config, hooks), {
+@@ -2072,7 +2185,9 @@ function startStaticFrontend(config, staticDir, { onUnexpectedExit } = {}) {
+     host: config.bindHost,
+     allowLanSessionKey: config.allowLanSessionKey,
+     sessionApiKey:
+-      config.launchAgentServer && !config.isPublic ? config.sessionApiKey : null,
++      config.launchAgentServer && !config.isPublic
++        ? config.sessionApiKey
++        : null,
+     authRequired: Boolean(config.launchAgentServer && config.isPublic),
+     warn: (msg) => logService("static", msg, c.yellow),
+   });
+diff --git a/scripts/proxy-utils.mjs b/scripts/proxy-utils.mjs
+index 8c6a145b0..755a64404 100644
+--- a/scripts/proxy-utils.mjs
++++ b/scripts/proxy-utils.mjs
+@@ -254,6 +254,25 @@ function once(fn) {
+   };
+ }
+ 
++/**
++ * A readable reason for a proxy failure. Connecting to a hostname with several
++ * addresses (`localhost` → ::1 and 127.0.0.1) fails with an AggregateError
++ * whose own message is empty; name the per-address errors instead.
++ *
++ * @param {unknown} err
++ */
++function describeProxyError(err) {
++  if (!(err instanceof Error)) return String(err);
++  if (err.message) return err.message;
++  const inner = Array.isArray(/** @type {any} */ (err).errors)
++    ? /** @type {any} */ (err).errors
++        .map((e) => (e instanceof Error ? e.message : String(e)))
++        .filter(Boolean)
++    : [];
++  if (inner.length) return inner.join("; ");
++  return /** @type {any} */ (err).code ?? err.name;
++}
++
+ function textErrorBody(message) {
+   return {
+     contentType: "text/plain; charset=utf-8",
+@@ -295,10 +314,34 @@ export function createProxyHandlers({
+     ws: true,
+     changeOrigin: true,
+     xfwd,
+-    timeout,
++    // The client idle timeout is applied by armClientIdleTimeout below.
++    // httpxy's own `timeout` option calls `req.socket.setTimeout(ms, cb)` on
++    // every request, which adds one more "timeout" listener to a keep-alive
++    // socket per request (MaxListenersExceededWarning after 11 requests, and
++    // the closures are retained until the connection closes).
++    timeout: 0,
+     proxyTimeout,
+   });
+   if (onProxySocket) proxy.on("proxySocket", onProxySocket);
++
++  /** Client sockets that already carry the idle-timeout listener. */
++  const idleTimeoutSockets = new WeakSet();
++  /**
++   * Same behavior as httpxy's per-request timeout (destroy the client socket
++   * after `timeout` ms of inactivity, re-armed for every request because the
++   * HTTP server resets socket timeouts between keep-alive requests), but with
++   * a single listener per socket.
++   *
++   * @param {import("node:net").Socket | null | undefined} socket
++   */
++  function armClientIdleTimeout(socket) {
++    if (!timeout || !socket) return;
++    if (!idleTimeoutSockets.has(socket)) {
++      idleTimeoutSockets.add(socket);
++      socket.on("timeout", () => socket.destroy());
++    }
++    socket.setTimeout(timeout);
++  }
+   const metrics = {
+     activeHttpRequests: 0,
+     activeWebSockets: 0,
+@@ -317,10 +360,12 @@ export function createProxyHandlers({
+     metrics.totalErrors += 1;
+     const targetText = target ? ` -> ${target}` : "";
+     if (!isBenignSocketError(err)) {
+-      console.error(`[${label}] Proxy error${targetText}: ${err.message}`);
++      console.error(
++        `[${label}] Proxy error${targetText}: ${describeProxyError(err)}`,
++      );
+     }
+     if (resOrSocket && typeof resOrSocket.writeHead === "function") {
+-      writeProxyError(resOrSocket, err.message, errorBody);
++      writeProxyError(resOrSocket, describeProxyError(err), errorBody);
+     } else if (resOrSocket && typeof resOrSocket.destroy === "function") {
+       resOrSocket.destroy();
+     }
+@@ -354,14 +399,11 @@ export function createProxyHandlers({
+           err,
+         );
+       }
+-      writeProxyError(
+-        res,
+-        err instanceof Error ? err.message : String(err),
+-        errorBody,
+-      );
++      writeProxyError(res, describeProxyError(err), errorBody);
+       finish();
+     };
+ 
++    armClientIdleTimeout(req.socket);
+     const options = { target, headers };
+     if (onResponse) {
+       responseHandlers.set(req, onResponse);
+diff --git a/src/api/no-direct-agent-server-calls.test.ts b/src/api/no-direct-agent-server-calls.test.ts
+index fcf6b3255..ff8ef537a 100644
+--- a/src/api/no-direct-agent-server-calls.test.ts
++++ b/src/api/no-direct-agent-server-calls.test.ts
+@@ -7,6 +7,8 @@ const EXCLUDED_SEGMENTS = new Set(["mocks", "routeTree.gen.ts"]);
+ const ALLOWED_AD_HOC_HTTP_FILES = new Set([
+   "api/automation-service/automation-service.api.ts",
+   "api/cloud/proxy.ts",
++  // The local Supervisor dashboard API (a separate engine, not the Agent Server).
++  "api/supervisor/supervisor.api.ts",
+   "api/main-app-auth.ts",
+ ]);
+ 
+diff --git a/src/api/supervisor/supervisor.api.ts b/src/api/supervisor/supervisor.api.ts
+new file mode 100644
+index 000000000..ae65b3882
+--- /dev/null
++++ b/src/api/supervisor/supervisor.api.ts
+@@ -0,0 +1,54 @@
++import axios from "axios";
++import { getEffectiveLocalBackend } from "#/api/backend-registry/active-store";
++import { NoBackendAvailableError } from "#/api/agent-server-client-options";
++import type {
++  SupervisorChanges,
++  SupervisorHealth,
++  SupervisorJournalPage,
++  SupervisorProject,
++  SupervisorTaskDetail,
++  SupervisorTaskSummary,
++} from "./supervisor.types";
++
++/**
++ * Client for the local, read-only Supervisor dashboard API. It is not an Agent
++ * Server client: the Supervisor is a separate local engine whose API the
++ * Canvas ingress routes at `/api/supervisor` (opt-in, `OH_SUPERVISOR=1`).
++ *
++ * Like the automation sidecar, it is reached on the same origin as the active
++ * local backend and authenticated with that backend's session key. Every call
++ * is a GET: Slice 1 changes nothing.
++ */
++export const SUPERVISOR_API_PREFIX = "/api/supervisor";
++
++const supervisorAxios = axios.create({ timeout: 10_000 });
++
++supervisorAxios.interceptors.request.use((config) => {
++  // Resolve on every call so a backend switch or key edit takes effect.
++  const backend = getEffectiveLocalBackend();
++  if (!backend) throw new NoBackendAvailableError();
++  // eslint-disable-next-line no-param-reassign
++  config.baseURL = backend.host;
++  const apiKey = backend.apiKey?.trim();
++  if (apiKey) config.headers.set("X-Session-API-Key", apiKey);
++  return config;
++});
++
++const get = async <T>(path: string, params?: Record<string, number>) =>
++  (await supervisorAxios.get<T>(`${SUPERVISOR_API_PREFIX}${path}`, { params }))
++    .data;
++
++export const SupervisorService = {
++  health: () => get<SupervisorHealth>("/health"),
++  changes: () => get<SupervisorChanges>("/changes"),
++  projects: async () =>
++    (await get<{ projects: SupervisorProject[] }>("/projects")).projects,
++  tasks: async () =>
++    (await get<{ tasks: SupervisorTaskSummary[] }>("/tasks")).tasks,
++  task: (taskId: string) =>
++    get<SupervisorTaskDetail>(`/tasks/${encodeURIComponent(taskId)}`),
++  journal: (taskId: string, afterSeq: number) =>
++    get<SupervisorJournalPage>(`/tasks/${encodeURIComponent(taskId)}/journal`, {
++      afterSeq,
++    }),
++};
+diff --git a/src/api/supervisor/supervisor.types.ts b/src/api/supervisor/supervisor.types.ts
+new file mode 100644
+index 000000000..3210e5690
+--- /dev/null
++++ b/src/api/supervisor/supervisor.types.ts
+@@ -0,0 +1,230 @@
++/**
++ * Read-only views served by the local Supervisor dashboard API
++ * (`supervisor/src/api/read-model.ts`, reached at `/api/supervisor`). The
++ * Supervisor journal is the source of truth; these are projections of it.
++ */
++
++export type SupervisorTaskGroup = "active" | "awaiting" | "done" | "failed";
++
++export type SupervisorIntegrity =
++  | { status: "ok" }
++  | { status: "torn-tail"; detail: string }
++  | { status: "corrupt"; detail: string; line?: number };
++
++export type SupervisorAwaitingKind =
++  | "plan-approval"
++  | "plan-revision-approval"
++  | "memory-approval"
++  | "waiver"
++  | "uncertain-instruction"
++  | "questions"
++  | "escalation"
++  | "quota"
++  | "agent-unreachable"
++  | "release"
++  | "review"
++  | "suspended";
++
++export interface SupervisorAwaiting {
++  kind: SupervisorAwaitingKind;
++  ref?: string;
++  count?: number;
++  reason?: string;
++}
++
++export interface SupervisorBudgets {
++  maxWorkerTurns?: number;
++  maxReasonerCalls?: number;
++  maxVerificationRuns?: number;
++  maxWorkerLaunches?: number;
++  maxReadOnlyWorkerRuns?: number;
++  maxActiveMs?: number;
++  maxLifetimeMs?: number;
++}
++
++export interface SupervisorUsed {
++  workerTurns?: number;
++  reasonerCalls?: number;
++  verificationRuns?: number;
++  workerLaunches?: number;
++  readOnlyWorkerRuns?: number;
++}
++
++export interface SupervisorTaskSummary {
++  id: string;
++  title?: string;
++  projectId?: string;
++  mode?: string;
++  modeReason?: string;
++  group?: SupervisorTaskGroup;
++  awaiting?: SupervisorAwaiting;
++  createdAt?: string;
++  lastSeq: number;
++  lastActivityAt?: string;
++  retryOf?: string;
++  budgets?: SupervisorBudgets;
++  used?: SupervisorUsed;
++  workers: { total: number; active: number };
++  integrity: SupervisorIntegrity;
++}
++
++export interface SupervisorRequirement {
++  id: string;
++  text: string;
++  source: string;
++  status: string;
++  inheritedFrom?: { taskId: string; ref: string };
++}
++
++export interface SupervisorCriterion {
++  id: string;
++  text: string;
++  evidenceType: string;
++  requirementIds?: string[];
++  revision?: number;
++  regression?: boolean;
++}
++
++export interface SupervisorPlan {
++  version: number;
++  status: string;
++  approach: string;
++  steps: string[];
++  criteria: SupervisorCriterion[];
++  touchSet: string[];
++  assumptions?: { id: string; text: string; basis: string }[];
++  proposedChanges?: { path: string; action: string; reason: string }[];
++  memoryCited?: string[];
++  facts?: string[];
++}
++
++export interface SupervisorQuestion {
++  id: string;
++  text: string;
++  whyNeeded?: string;
++  kind?: string;
++  answer?: string;
++}
++
++export interface SupervisorTaskState {
++  id: string;
++  title: string;
++  description: string;
++  mode: string;
++  modeReason?: string;
++  requirements: SupervisorRequirement[];
++  questions: SupervisorQuestion[];
++  plan?: SupervisorPlan;
++  constraints: string[];
++  budgets: SupervisorBudgets;
++  used: SupervisorUsed;
++}
++
++export interface SupervisorWorker {
++  conversationId: string;
++  role: string;
++  engine: string;
++  status: string;
++  readOnly: boolean;
++  createdAt: string;
++  acpSessionId?: string;
++  retired: boolean;
++}
++
++export interface SupervisorReasoning {
++  n: number;
++  at?: string;
++  purpose?: string;
++  action?: string;
++  rationale?: string;
++  error?: string;
++  contextChars?: number;
++  durationMs?: number;
++  usage?: {
++    inputTokens?: number;
++    outputTokens?: number;
++    cacheReadInputTokens?: number;
++    cacheCreationInputTokens?: number;
++  };
++  rateLimit?: { fiveHourUtilization?: number; sevenDayUtilization?: number };
++}
++
++export interface SupervisorMetrics {
++  tokens?: {
++    calls: number;
++    input: number;
++    output: number;
++    cacheRead: number;
++    cacheCreation: number;
++  };
++  workers?: { launches: number };
++  time?: {
++    activeMs?: number;
++    waitingHumanMs?: number;
++    waitingExternalMs?: number;
++    offlineMs?: number;
++    lifetimeMs?: number;
++  };
++}
++
++export interface SupervisorTaskDetail {
++  summary: SupervisorTaskSummary;
++  state?: SupervisorTaskState;
++  workers: SupervisorWorker[];
++  facts?: {
++    identity: string;
++    facts: { id: string; kind: string; statement: string }[];
++    files: number;
++  };
++  metrics?: SupervisorMetrics;
++  reasoning: SupervisorReasoning[];
++}
++
++export interface SupervisorJournalEntry {
++  seq: number;
++  ts: string;
++  type: string;
++  data: Record<string, unknown>;
++}
++
++export interface SupervisorJournalPage {
++  entries: SupervisorJournalEntry[];
++  lastSeq: number;
++  hasMore: boolean;
++  integrity: SupervisorIntegrity;
++}
++
++export interface SupervisorChanges {
++  tasks: { id: string; size: number; mtimeMs: number }[];
++  serverTime: string;
++}
++
++export interface SupervisorHealth {
++  ok: boolean;
++  readOnly: boolean;
++  home: { path: string; initialized: boolean };
++  agentServer: {
++    url: string;
++    reachable: boolean;
++    version?: string;
++    status?: number;
++  };
++  subscription: {
++    at?: string;
++    fiveHourUtilization?: number;
++    sevenDayUtilization?: number;
++    taskId?: string;
++  } | null;
++}
++
++export interface SupervisorProject {
++  id: string;
++  path: string;
++  kind: string;
++  orgId?: string;
++  verify: { id: string; argv: string[]; reportsDir?: string }[];
++  egress: string[];
++  forbiddenPaths: string[];
++  testGlobs: string[];
++  tasks: string[];
++}
+diff --git a/src/components/features/sidebar/sidebar-rail-body.tsx b/src/components/features/sidebar/sidebar-rail-body.tsx
+index 113a98dff..4d206c595 100644
+--- a/src/components/features/sidebar/sidebar-rail-body.tsx
++++ b/src/components/features/sidebar/sidebar-rail-body.tsx
+@@ -8,6 +8,7 @@ import {
+   Server,
+   Settings,
+   FolderKanban,
++  Gauge,
+ } from "lucide-react";
+ import { OpenHandsLogoButton } from "#/components/shared/buttons/openhands-logo-button";
+ import { NavigationLink } from "#/components/shared/navigation-link";
+@@ -50,6 +51,8 @@ import { useFactoryContext } from "#/hooks/use-factory-context";
+ import { CanvasExtensionIcon } from "#/components/features/canvas-extensions/canvas-extension-icon";
+ import type { Backend } from "#/api/backend-registry/types";
+ import { useProjectsEnabled } from "#/hooks/query/use-projects";
++import { useSupervisorAvailable } from "#/hooks/query/use-supervisor";
++import { SUPERVISOR_PATH } from "#/constants/supervisor";
+ import { useProjectView } from "#/hooks/query/use-conversation-project";
+ import { NEW_PROJECT_PATH, PROJECTS_PATH } from "#/utils/project-paths";
+ import { useNavigation } from "#/context/navigation-context";
+@@ -105,6 +108,8 @@ export function SidebarRailBody({
+ }: SidebarRailBodyProps) {
+   const { t } = useTranslation("openhands");
+   const projectsEnabled = useProjectsEnabled();
++  // Shown only when the local Supervisor dashboard API answers (opt-in, OH_SUPERVISOR=1).
++  const supervisorAvailable = useSupervisorAvailable();
+   const inProject = useProjectView() !== undefined;
+   const { navigate } = useNavigation();
+   const { pages: canvasExtensionPages } = useCanvasExtensionsRuntime();
+@@ -308,6 +313,15 @@ export function SidebarRailBody({
+                 }}
+               />
+             )}
++            {supervisorAvailable && (
++              <SidebarNavLink
++                to={SUPERVISOR_PATH}
++                label={t(I18nKey.SUPERVISOR$NAV_LABEL)}
++                testId="sidebar-supervisor-link"
++                collapsed={collapsed}
++                icon={<Gauge width={ICON_SIZE} height={ICON_SIZE} />}
++              />
++            )}
+             {hasAutomationInterface() && isFactoriesSupported && (
+               <SidebarNavLink
+                 to={FACTORIES_PATH}
+diff --git a/src/components/features/supervisor/supervisor-overview.tsx b/src/components/features/supervisor/supervisor-overview.tsx
+new file mode 100644
+index 000000000..9d38d710d
+--- /dev/null
++++ b/src/components/features/supervisor/supervisor-overview.tsx
+@@ -0,0 +1,227 @@
++import { useTranslation } from "react-i18next";
++import { I18nKey } from "#/i18n/declaration";
++import { NavigationLink } from "#/components/shared/navigation-link";
++import { supervisorTaskPath, SUPERVISOR_CLI } from "#/constants/supervisor";
++import type {
++  SupervisorHealth,
++  SupervisorTaskGroup,
++  SupervisorTaskSummary,
++} from "#/api/supervisor/supervisor.types";
++import {
++  formatTime,
++  SupervisorAwaitingLabel,
++  SupervisorCliHint,
++  SupervisorIntegrityNotice,
++  SupervisorModeBadge,
++  SupervisorSection,
++} from "./supervisor-shared";
++
++const percent = (v?: number) =>
++  v === undefined ? "" : `${Math.round(v * 100)}%`;
++
++export function SupervisorHealthStrip({
++  health,
++}: {
++  health: SupervisorHealth;
++}) {
++  const { t } = useTranslation("openhands");
++  const sub = health.subscription;
++  return (
++    <div
++      data-testid="supervisor-health"
++      className="grid grid-cols-1 gap-3 md:grid-cols-3"
++    >
++      <div className="flex flex-col gap-1 rounded border border-border-subtle p-3">
++        <span className="text-xs text-muted">
++          {t(I18nKey.SUPERVISOR$HEALTH_SUPERVISOR)}
++        </span>
++        <span className="text-sm text-feedback-success">
++          {t(I18nKey.SUPERVISOR$HEALTH_RUNNING)}
++        </span>
++        <span className="truncate text-xs text-muted" title={health.home.path}>
++          {health.home.path}
++        </span>
++      </div>
++      <div className="flex flex-col gap-1 rounded border border-border-subtle p-3">
++        <span className="text-xs text-muted">
++          {t(I18nKey.SUPERVISOR$HEALTH_AGENT_SERVER)}
++        </span>
++        <span
++          data-testid="supervisor-agent-server-status"
++          className={
++            health.agentServer.reachable
++              ? "text-sm text-feedback-success"
++              : "text-sm text-feedback-error"
++          }
++        >
++          {health.agentServer.reachable
++            ? t(I18nKey.SUPERVISOR$REACHABLE)
++            : t(I18nKey.SUPERVISOR$UNREACHABLE)}
++        </span>
++        <span className="truncate text-xs text-muted">
++          {health.agentServer.url}
++          {health.agentServer.version ? ` · ${health.agentServer.version}` : ""}
++        </span>
++      </div>
++      <div className="flex flex-col gap-1 rounded border border-border-subtle p-3">
++        <span className="text-xs text-muted">
++          {t(I18nKey.SUPERVISOR$SUBSCRIPTION)}
++        </span>
++        {sub ? (
++          <span data-testid="supervisor-subscription" className="text-sm">
++            {t(I18nKey.SUPERVISOR$SUBSCRIPTION_VALUE, {
++              fiveHour: percent(sub.fiveHourUtilization),
++              sevenDay: percent(sub.sevenDayUtilization),
++              at: formatTime(sub.at),
++            })}
++          </span>
++        ) : (
++          <span className="text-sm text-muted">
++            {t(I18nKey.SUPERVISOR$SUBSCRIPTION_NONE)}
++          </span>
++        )}
++      </div>
++    </div>
++  );
++}
++
++export function SupervisorTaskRow({ task }: { task: SupervisorTaskSummary }) {
++  const { t } = useTranslation("openhands");
++  return (
++    <NavigationLink
++      to={supervisorTaskPath(task.id)}
++      data-testid={`supervisor-task-${task.id}`}
++      className="flex flex-col gap-1 rounded px-3 py-2 hover:bg-interactive-hover"
++    >
++      <div className="flex items-center gap-2">
++        <span className="truncate text-sm font-medium text-content">
++          {task.title ?? task.id}
++        </span>
++        <SupervisorModeBadge mode={task.mode} group={task.group} />
++        {task.workers.active > 0 && (
++          <span className="text-xs text-muted">
++            {t(I18nKey.SUPERVISOR$ACTIVE_WORKERS, {
++              count: task.workers.active,
++            })}
++          </span>
++        )}
++      </div>
++      <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted">
++        <span>{task.id}</span>
++        {task.projectId && <span>{task.projectId}</span>}
++        {task.lastActivityAt && (
++          <span>
++            {t(I18nKey.SUPERVISOR$LAST_ACTIVITY, {
++              when: formatTime(task.lastActivityAt),
++            })}
++          </span>
++        )}
++      </div>
++      {task.awaiting && <SupervisorAwaitingLabel awaiting={task.awaiting} />}
++      <SupervisorIntegrityNotice integrity={task.integrity} />
++    </NavigationLink>
++  );
++}
++
++const GROUPS: { group: SupervisorTaskGroup; key: I18nKey }[] = [
++  { group: "active", key: I18nKey.SUPERVISOR$GROUP_ACTIVE },
++  { group: "awaiting", key: I18nKey.SUPERVISOR$GROUP_AWAITING },
++  { group: "done", key: I18nKey.SUPERVISOR$GROUP_DONE },
++  { group: "failed", key: I18nKey.SUPERVISOR$GROUP_FAILED },
++];
++
++export function SupervisorOverview({
++  health,
++  tasks,
++}: {
++  health: SupervisorHealth;
++  tasks: SupervisorTaskSummary[];
++}) {
++  const { t } = useTranslation("openhands");
++  const awaiting = tasks.filter((x) => x.awaiting);
++  const corrupt = tasks.filter((x) => x.integrity.status === "corrupt");
++  const recent = [...tasks]
++    .filter((x) => x.lastActivityAt)
++    .sort((a, b) =>
++      (b.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? ""),
++    )
++    .slice(0, 6);
++  return (
++    <div className="flex flex-col gap-6">
++      <SupervisorHealthStrip health={health} />
++
++      <SupervisorSection
++        title={t(I18nKey.SUPERVISOR$AWAITING_TITLE)}
++        testId="supervisor-awaiting"
++      >
++        {awaiting.length === 0 ? (
++          <p className="text-sm text-muted">
++            {t(I18nKey.SUPERVISOR$AWAITING_NONE)}
++          </p>
++        ) : (
++          awaiting.map((task) => (
++            <div key={task.id} className="flex flex-col gap-2">
++              <SupervisorTaskRow task={task} />
++              <div className="px-3">
++                <SupervisorCliHint taskId={task.id} awaiting={task.awaiting!} />
++              </div>
++            </div>
++          ))
++        )}
++      </SupervisorSection>
++
++      {tasks.length === 0 ? (
++        <p data-testid="supervisor-no-tasks" className="text-sm text-muted">
++          {t(I18nKey.SUPERVISOR$NO_TASKS, {
++            command: `${SUPERVISOR_CLI} task new <project> "<title>"`,
++          })}
++        </p>
++      ) : (
++        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
++          {GROUPS.map(({ group, key }) => {
++            const inGroup = tasks.filter((x) => x.group === group);
++            return (
++              <SupervisorSection
++                key={group}
++                title={`${t(key)} (${inGroup.length})`}
++                testId={`supervisor-group-${group}`}
++              >
++                {inGroup.length === 0 ? (
++                  <p className="text-sm text-muted">
++                    {t(I18nKey.SUPERVISOR$NONE)}
++                  </p>
++                ) : (
++                  inGroup.map((task) => (
++                    <SupervisorTaskRow key={task.id} task={task} />
++                  ))
++                )}
++              </SupervisorSection>
++            );
++          })}
++        </div>
++      )}
++
++      {corrupt.length > 0 && (
++        <SupervisorSection title={t(I18nKey.SUPERVISOR$INTEGRITY_TITLE)}>
++          {corrupt.map((task) => (
++            <div key={task.id} className="flex flex-col gap-1">
++              <span className="text-sm text-content">{task.id}</span>
++              <SupervisorIntegrityNotice integrity={task.integrity} />
++            </div>
++          ))}
++        </SupervisorSection>
++      )}
++
++      {recent.length > 0 && (
++        <SupervisorSection
++          title={t(I18nKey.SUPERVISOR$RECENT_ACTIVITY)}
++          testId="supervisor-recent"
++        >
++          {recent.map((task) => (
++            <SupervisorTaskRow key={task.id} task={task} />
++          ))}
++        </SupervisorSection>
++      )}
++    </div>
++  );
++}
+diff --git a/src/components/features/supervisor/supervisor-page.tsx b/src/components/features/supervisor/supervisor-page.tsx
+new file mode 100644
+index 000000000..8b61220e1
+--- /dev/null
++++ b/src/components/features/supervisor/supervisor-page.tsx
+@@ -0,0 +1,140 @@
++import React from "react";
++import { useTranslation } from "react-i18next";
++import { I18nKey } from "#/i18n/declaration";
++import { NavigationLink } from "#/components/shared/navigation-link";
++import { LoadingSpinner } from "#/components/shared/loading-spinner";
++import { ErrorState } from "#/components/features/automations/error-state";
++import {
++  SUPERVISOR_PATH,
++  SUPERVISOR_PROJECTS_PATH,
++  SUPERVISOR_TERMINAL_MODES,
++} from "#/constants/supervisor";
++import {
++  useSupervisorHealth,
++  useSupervisorJournal,
++  useSupervisorProjects,
++  useSupervisorSync,
++  useSupervisorTask,
++  useSupervisorTasks,
++} from "#/hooks/query/use-supervisor";
++import {
++  SupervisorReadOnlyBadge,
++  SupervisorUnavailable,
++} from "./supervisor-shared";
++import { SupervisorOverview } from "./supervisor-overview";
++import { SupervisorProjectsView } from "./supervisor-projects-view";
++import { SupervisorTaskView } from "./supervisor-task-view";
++
++function SupervisorFrame({ children }: { children: React.ReactNode }) {
++  const { t } = useTranslation("openhands");
++  return (
++    <main
++      className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-6"
++      data-testid="supervisor-page"
++    >
++      <div className="flex flex-wrap items-center justify-between gap-3">
++        <div className="flex flex-col gap-1">
++          <div className="flex items-center gap-2">
++            <h1 className="text-2xl font-semibold text-content">
++              {t(I18nKey.SUPERVISOR$TITLE)}
++            </h1>
++            <SupervisorReadOnlyBadge />
++          </div>
++          <p className="text-sm text-muted">{t(I18nKey.SUPERVISOR$SUBTITLE)}</p>
++        </div>
++        <nav className="flex gap-3 text-sm">
++          <NavigationLink to={SUPERVISOR_PATH} end className="text-link">
++            {t(I18nKey.SUPERVISOR$NAV_TASKS)}
++          </NavigationLink>
++          <NavigationLink to={SUPERVISOR_PROJECTS_PATH} className="text-link">
++            {t(I18nKey.SUPERVISOR$NAV_PROJECTS)}
++          </NavigationLink>
++        </nav>
++      </div>
++      {children}
++    </main>
++  );
++}
++
++/** Health-gated body: unavailable notice, loading, or the page. */
++function useGate() {
++  const health = useSupervisorHealth();
++  const available = health.data?.ok === true;
++  useSupervisorSync(available);
++  return { health, available };
++}
++
++export function SupervisorOverviewPage() {
++  const { health, available } = useGate();
++  const tasks = useSupervisorTasks(available);
++  const { t } = useTranslation("openhands");
++  let body: React.ReactNode;
++  if (health.isLoading) body = <LoadingSpinner size="small" />;
++  else if (!available) body = <SupervisorUnavailable />;
++  else if (tasks.isLoading) body = <LoadingSpinner size="small" />;
++  else if (tasks.isError || !tasks.data)
++    body = (
++      <ErrorState
++        title={t(I18nKey.SUPERVISOR$LOAD_ERROR)}
++        onRetry={() => tasks.refetch()}
++      />
++    );
++  else body = <SupervisorOverview health={health.data!} tasks={tasks.data} />;
++  return <SupervisorFrame>{body}</SupervisorFrame>;
++}
++
++export function SupervisorProjectsPage() {
++  const { health, available } = useGate();
++  const projects = useSupervisorProjects(available);
++  const tasks = useSupervisorTasks(available);
++  const { t } = useTranslation("openhands");
++  let body: React.ReactNode;
++  if (health.isLoading) body = <LoadingSpinner size="small" />;
++  else if (!available) body = <SupervisorUnavailable />;
++  else if (projects.isLoading) body = <LoadingSpinner size="small" />;
++  else if (projects.isError || !projects.data)
++    body = (
++      <ErrorState
++        title={t(I18nKey.SUPERVISOR$LOAD_ERROR)}
++        onRetry={() => projects.refetch()}
++      />
++    );
++  else
++    body = (
++      <SupervisorProjectsView
++        projects={projects.data}
++        tasks={tasks.data ?? []}
++      />
++    );
++  return <SupervisorFrame>{body}</SupervisorFrame>;
++}
++
++export function SupervisorTaskPage({ taskId }: { taskId: string | undefined }) {
++  const { health, available } = useGate();
++  const { t } = useTranslation("openhands");
++  // Follow the task live until it is final (the detail query stops itself then).
++  const detail = useSupervisorTask(available ? taskId : undefined, true);
++  const live = !SUPERVISOR_TERMINAL_MODES.includes(
++    detail.data?.summary.mode ?? "",
++  );
++  const journal = useSupervisorJournal(available ? taskId : undefined, live);
++  let body: React.ReactNode;
++  if (health.isLoading) body = <LoadingSpinner size="small" />;
++  else if (!available) body = <SupervisorUnavailable />;
++  else if (detail.isLoading) body = <LoadingSpinner size="small" />;
++  else if (detail.isError || !detail.data)
++    body = (
++      <p data-testid="supervisor-task-not-found" className="text-sm text-muted">
++        {t(I18nKey.SUPERVISOR$TASK_NOT_FOUND)}
++      </p>
++    );
++  else
++    body = (
++      <SupervisorTaskView
++        detail={detail.data}
++        journal={journal.data}
++        health={health.data}
++      />
++    );
++  return <SupervisorFrame>{body}</SupervisorFrame>;
++}
+diff --git a/src/components/features/supervisor/supervisor-projects-view.tsx b/src/components/features/supervisor/supervisor-projects-view.tsx
+new file mode 100644
+index 000000000..c3195a97a
+--- /dev/null
++++ b/src/components/features/supervisor/supervisor-projects-view.tsx
+@@ -0,0 +1,94 @@
++import { useTranslation } from "react-i18next";
++import { I18nKey } from "#/i18n/declaration";
++import { NavigationLink } from "#/components/shared/navigation-link";
++import { SUPERVISOR_CLI, supervisorTaskPath } from "#/constants/supervisor";
++import type {
++  SupervisorProject,
++  SupervisorTaskSummary,
++} from "#/api/supervisor/supervisor.types";
++import { SupervisorModeBadge, SupervisorSection } from "./supervisor-shared";
++
++export function SupervisorProjectsView({
++  projects,
++  tasks,
++}: {
++  projects: SupervisorProject[];
++  tasks: SupervisorTaskSummary[];
++}) {
++  const { t } = useTranslation("openhands");
++  if (projects.length === 0) {
++    return (
++      <p data-testid="supervisor-no-projects" className="text-sm text-muted">
++        {t(I18nKey.SUPERVISOR$PROJECTS_NONE, {
++          command: `${SUPERVISOR_CLI} project add <path> --kind personal --verify "<command>"`,
++        })}
++      </p>
++    );
++  }
++  return (
++    <div className="flex flex-col gap-4" data-testid="supervisor-projects">
++      {projects.map((p) => (
++        <SupervisorSection
++          key={p.id}
++          title={p.id}
++          testId={`supervisor-project-${p.id}`}
++        >
++          <div className="flex flex-col gap-1 text-sm">
++            <span className="text-xs text-muted">{p.kind}</span>
++            <span className="break-all text-content">{p.path}</span>
++          </div>
++          <div className="flex flex-col gap-1">
++            <span className="text-xs text-muted">
++              {t(I18nKey.SUPERVISOR$VERIFY_COMMANDS)}
++            </span>
++            {p.verify.map((v) => (
++              <code
++                key={v.id}
++                className="rounded bg-surface-raised px-2 py-1 text-xs text-content"
++              >
++                {v.argv.join(" ")}
++              </code>
++            ))}
++          </div>
++          <div className="grid grid-cols-1 gap-2 text-xs md:grid-cols-3">
++            <div>
++              <span className="text-muted">{t(I18nKey.SUPERVISOR$EGRESS)}</span>
++              <p className="text-content">{p.egress.join(", ") || "-"}</p>
++            </div>
++            <div>
++              <span className="text-muted">
++                {t(I18nKey.SUPERVISOR$FORBIDDEN_PATHS)}
++              </span>
++              <p className="text-content">
++                {p.forbiddenPaths.join(", ") || "-"}
++              </p>
++            </div>
++            <div>
++              <span className="text-muted">
++                {t(I18nKey.SUPERVISOR$TEST_GLOBS)}
++              </span>
++              <p className="text-content">{p.testGlobs.join(", ") || "-"}</p>
++            </div>
++          </div>
++          <div className="flex flex-col gap-1">
++            <span className="text-xs text-muted">
++              {t(I18nKey.SUPERVISOR$PROJECT_TASKS, { count: p.tasks.length })}
++            </span>
++            {tasks
++              .filter((x) => x.projectId === p.id)
++              .map((x) => (
++                <NavigationLink
++                  key={x.id}
++                  to={supervisorTaskPath(x.id)}
++                  className="flex items-center gap-2 text-sm text-link"
++                >
++                  {x.title ?? x.id}
++                  <SupervisorModeBadge mode={x.mode} group={x.group} />
++                </NavigationLink>
++              ))}
++          </div>
++        </SupervisorSection>
++      ))}
++    </div>
++  );
++}
+diff --git a/src/components/features/supervisor/supervisor-shared.tsx b/src/components/features/supervisor/supervisor-shared.tsx
+new file mode 100644
+index 000000000..631c1a6d8
+--- /dev/null
++++ b/src/components/features/supervisor/supervisor-shared.tsx
+@@ -0,0 +1,206 @@
++import React from "react";
++import { useTranslation } from "react-i18next";
++import { I18nKey } from "#/i18n/declaration";
++import { cn } from "#/utils/utils";
++import { SUPERVISOR_CLI } from "#/constants/supervisor";
++import type {
++  SupervisorAwaiting,
++  SupervisorAwaitingKind,
++  SupervisorIntegrity,
++  SupervisorTaskGroup,
++} from "#/api/supervisor/supervisor.types";
++
++/** How Canvas is started with the dashboard API (shown when it is not running). */
++export const SUPERVISOR_START_COMMAND = "OH_SUPERVISOR=1 npm run dev";
++
++const GROUP_CLASS: Record<SupervisorTaskGroup, string> = {
++  active: "bg-info-soft text-info-soft-foreground",
++  awaiting: "bg-warning-soft text-warning-soft-foreground",
++  done: "bg-success-soft text-feedback-success",
++  failed: "bg-danger-soft text-danger-soft-foreground",
++};
++
++export function SupervisorModeBadge({
++  mode,
++  group,
++}: {
++  mode?: string;
++  group?: SupervisorTaskGroup;
++}) {
++  return (
++    <span
++      data-testid="supervisor-mode-badge"
++      className={cn(
++        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
++        group ? GROUP_CLASS[group] : "bg-surface-raised text-muted",
++      )}
++    >
++      {mode}
++    </span>
++  );
++}
++
++export function SupervisorReadOnlyBadge() {
++  const { t } = useTranslation("openhands");
++  return (
++    <span className="inline-flex items-center rounded-full border border-border-subtle px-2 py-0.5 text-xs text-muted">
++      {t(I18nKey.SUPERVISOR$READ_ONLY)}
++    </span>
++  );
++}
++
++const AWAITING_KEY: Record<SupervisorAwaitingKind, I18nKey> = {
++  "plan-approval": I18nKey.SUPERVISOR$AWAIT_PLAN_APPROVAL,
++  "plan-revision-approval": I18nKey.SUPERVISOR$AWAIT_PLAN_REVISION,
++  "memory-approval": I18nKey.SUPERVISOR$AWAIT_MEMORY,
++  waiver: I18nKey.SUPERVISOR$AWAIT_WAIVER,
++  "uncertain-instruction": I18nKey.SUPERVISOR$AWAIT_UNCERTAIN,
++  questions: I18nKey.SUPERVISOR$AWAIT_QUESTIONS,
++  escalation: I18nKey.SUPERVISOR$AWAIT_ESCALATION,
++  quota: I18nKey.SUPERVISOR$AWAIT_QUOTA,
++  "agent-unreachable": I18nKey.SUPERVISOR$AWAIT_AGENT_UNREACHABLE,
++  release: I18nKey.SUPERVISOR$AWAIT_RELEASE,
++  review: I18nKey.SUPERVISOR$AWAIT_REVIEW,
++  suspended: I18nKey.SUPERVISOR$AWAIT_SUSPENDED,
++};
++
++/** The CLI commands that answer what a task awaits (decisions stay in the CLI in Slice 1). */
++export function supervisorCliHint(
++  taskId: string,
++  awaiting: SupervisorAwaiting,
++): string[] {
++  const sv = SUPERVISOR_CLI;
++  switch (awaiting.kind) {
++    case "plan-approval":
++    case "plan-revision-approval": {
++      // The CLI binds a plan decision to the reviewed version (shared command layer).
++      const plan = /^plan-v(\d+)$/.exec(awaiting.ref ?? "")?.[1] ?? "<version>";
++      return [
++        `${sv} approve ${taskId} --plan ${plan}`,
++        `${sv} reject ${taskId} "<correction>" --plan ${plan}`,
++      ];
++    }
++    case "questions":
++      return [`${sv} answer ${taskId} <questionId> "<answer>"`];
++    case "review":
++      return [
++        `${sv} patch ${taskId}`,
++        `${sv} accept ${taskId} --artifact <sha256>`,
++      ];
++    case "uncertain-instruction":
++      return [`${sv} resolve ${taskId} <instructionId> --rerun|--abandon`];
++    case "escalation":
++    case "quota":
++    case "agent-unreachable":
++    case "release":
++    case "suspended":
++      return [`${sv} status ${taskId}`, `${sv} resume ${taskId}`];
++    default:
++      return [`${sv} status ${taskId}`];
++  }
++}
++
++export function SupervisorAwaitingLabel({
++  awaiting,
++}: {
++  awaiting: SupervisorAwaiting;
++}) {
++  const { t } = useTranslation("openhands");
++  return (
++    <span className="text-sm text-feedback-warning">
++      {t(AWAITING_KEY[awaiting.kind], { count: awaiting.count ?? 0 })}
++    </span>
++  );
++}
++
++export function SupervisorCliHint({
++  taskId,
++  awaiting,
++}: {
++  taskId: string;
++  awaiting: SupervisorAwaiting;
++}) {
++  const { t } = useTranslation("openhands");
++  return (
++    <div className="flex flex-col gap-1" data-testid="supervisor-cli-hint">
++      <span className="text-xs text-muted">
++        {t(I18nKey.SUPERVISOR$DECIDE_IN_CLI)}
++      </span>
++      {supervisorCliHint(taskId, awaiting).map((command) => (
++        <code
++          key={command}
++          className="rounded bg-surface-raised px-2 py-1 text-xs text-content"
++        >
++          {command}
++        </code>
++      ))}
++    </div>
++  );
++}
++
++export function SupervisorIntegrityNotice({
++  integrity,
++}: {
++  integrity: SupervisorIntegrity;
++}) {
++  const { t } = useTranslation("openhands");
++  if (integrity.status === "ok") return null;
++  if (integrity.status === "torn-tail") {
++    return (
++      <p data-testid="supervisor-integrity-torn" className="text-xs text-muted">
++        {t(I18nKey.SUPERVISOR$INTEGRITY_TORN)}
++      </p>
++    );
++  }
++  return (
++    <p
++      data-testid="supervisor-integrity-corrupt"
++      className="rounded bg-danger-soft px-3 py-2 text-sm text-danger-soft-foreground"
++    >
++      {t(I18nKey.SUPERVISOR$INTEGRITY_CORRUPT, { detail: integrity.detail })}
++    </p>
++  );
++}
++
++export function SupervisorUnavailable() {
++  const { t } = useTranslation("openhands");
++  return (
++    <div
++      data-testid="supervisor-unavailable"
++      className="flex flex-col gap-2 rounded border border-border-subtle bg-surface-raised p-4"
++    >
++      <h2 className="text-base font-semibold text-content">
++        {t(I18nKey.SUPERVISOR$UNAVAILABLE_TITLE)}
++      </h2>
++      <p className="text-sm text-muted">
++        {t(I18nKey.SUPERVISOR$UNAVAILABLE_BODY)}
++      </p>
++      <code className="w-fit rounded bg-surface px-2 py-1 text-xs text-content">
++        {SUPERVISOR_START_COMMAND}
++      </code>
++    </div>
++  );
++}
++
++export const formatTime = (iso?: string) =>
++  iso ? new Date(iso).toLocaleString() : "";
++
++export function SupervisorSection({
++  title,
++  testId,
++  children,
++}: {
++  title: string;
++  testId?: string;
++  children: React.ReactNode;
++}) {
++  return (
++    <section
++      data-testid={testId}
++      className="flex flex-col gap-3 rounded border border-border-subtle p-4"
++    >
++      <h2 className="text-sm font-semibold text-content">{title}</h2>
++      {children}
++    </section>
++  );
++}
+diff --git a/src/components/features/supervisor/supervisor-task-view.tsx b/src/components/features/supervisor/supervisor-task-view.tsx
+new file mode 100644
+index 000000000..b6e5aba30
+--- /dev/null
++++ b/src/components/features/supervisor/supervisor-task-view.tsx
+@@ -0,0 +1,567 @@
++import React from "react";
++import { useTranslation } from "react-i18next";
++import { I18nKey } from "#/i18n/declaration";
++import { cn } from "#/utils/utils";
++import { NavigationLink } from "#/components/shared/navigation-link";
++import {
++  SUPERVISOR_PATH,
++  SUPERVISOR_TERMINAL_MODES,
++} from "#/constants/supervisor";
++import type {
++  SupervisorHealth,
++  SupervisorTaskDetail,
++  SupervisorWorker,
++} from "#/api/supervisor/supervisor.types";
++import type { SupervisorJournalView } from "#/hooks/query/use-supervisor";
++import {
++  formatTime,
++  SupervisorAwaitingLabel,
++  SupervisorCliHint,
++  SupervisorIntegrityNotice,
++  SupervisorModeBadge,
++  SupervisorReadOnlyBadge,
++  SupervisorSection,
++} from "./supervisor-shared";
++import {
++  SUPERVISOR_BOOKKEEPING_TYPES,
++  summarizeJournalEntry,
++} from "./supervisor-timeline-summary";
++import { SupervisorWorkerConversation } from "./supervisor-worker-conversation";
++
++type Tab = "plan" | "timeline" | "workers" | "resources";
++
++// Data formatting (identifiers, numbers and separators; not UI copy).
++const meta = (...parts: (string | number | undefined)[]) =>
++  parts.filter((x) => x !== undefined && x !== "").join(" · ");
++const ratio = (used?: number | string, max?: number | string) =>
++  `${used ?? 0} / ${max ?? "-"}`;
++const criterionLabel = (c: {
++  id: string;
++  revision?: number;
++  evidenceType: string;
++  regression?: boolean;
++}) =>
++  `${c.id} r${c.revision ?? 1} [${c.evidenceType}${c.regression ? ", regression" : ""}]`;
++const TABS: { id: Tab; key: I18nKey }[] = [
++  { id: "plan", key: I18nKey.SUPERVISOR$TAB_PLAN },
++  { id: "timeline", key: I18nKey.SUPERVISOR$TAB_TIMELINE },
++  { id: "workers", key: I18nKey.SUPERVISOR$TAB_WORKERS },
++  { id: "resources", key: I18nKey.SUPERVISOR$TAB_RESOURCES },
++];
++
++function PlanPanel({ detail }: { detail: SupervisorTaskDetail }) {
++  const { t } = useTranslation("openhands");
++  const s = detail.state;
++  if (!s) return null;
++  const plan = s.plan;
++  return (
++    <div className="flex flex-col gap-4" data-testid="supervisor-plan-panel">
++      <SupervisorSection title={t(I18nKey.SUPERVISOR$REQUIREMENTS)}>
++        <ul className="flex flex-col gap-2">
++          {s.requirements.map((r) => (
++            <li
++              key={r.id}
++              data-testid={`supervisor-requirement-${r.id}`}
++              className="text-sm"
++            >
++              <span className="font-medium text-content">{r.id}</span>{" "}
++              <span className="text-xs text-muted">
++                {meta(
++                  r.source,
++                  r.inheritedFrom
++                    ? `${r.inheritedFrom.taskId} ${r.inheritedFrom.ref}`
++                    : undefined,
++                  r.status !== "active" ? r.status : undefined,
++                )}
++              </span>
++              <p className="whitespace-pre-wrap text-content">{r.text}</p>
++            </li>
++          ))}
++        </ul>
++        {s.constraints.length > 0 && (
++          <div className="flex flex-col gap-1">
++            <span className="text-xs text-muted">
++              {t(I18nKey.SUPERVISOR$CONSTRAINTS)}
++            </span>
++            {s.constraints.map((c) => (
++              <p key={c} className="text-sm text-content">
++                {c}
++              </p>
++            ))}
++          </div>
++        )}
++      </SupervisorSection>
++
++      {s.questions.length > 0 && (
++        <SupervisorSection title={t(I18nKey.SUPERVISOR$QUESTIONS)}>
++          {s.questions.map((q) => (
++            <div key={q.id} className="flex flex-col gap-1 text-sm">
++              <span className="text-xs text-muted">{meta(q.id, q.kind)}</span>
++              <p className="text-content">{q.text}</p>
++              {q.whyNeeded && (
++                <p className="text-xs text-muted">{q.whyNeeded}</p>
++              )}
++              <p
++                className={q.answer ? "text-content" : "text-feedback-warning"}
++              >
++                {q.answer ?? t(I18nKey.SUPERVISOR$UNANSWERED)}
++              </p>
++            </div>
++          ))}
++        </SupervisorSection>
++      )}
++
++      {!plan ? (
++        <p className="text-sm text-muted">{t(I18nKey.SUPERVISOR$NO_PLAN)}</p>
++      ) : (
++        <SupervisorSection
++          title={t(I18nKey.SUPERVISOR$PLAN_TITLE, {
++            version: plan.version,
++            status: plan.status,
++          })}
++          testId="supervisor-plan"
++        >
++          <p className="whitespace-pre-wrap text-sm text-content">
++            {plan.approach}
++          </p>
++          <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm text-content">
++            {plan.steps.map((step) => (
++              <li key={step}>{step}</li>
++            ))}
++          </ol>
++          {(plan.assumptions ?? []).length > 0 && (
++            <div className="flex flex-col gap-1">
++              <span className="text-xs text-muted">
++                {t(I18nKey.SUPERVISOR$ASSUMPTIONS)}
++              </span>
++              {plan.assumptions!.map((a) => (
++                <p key={a.id} className="text-sm text-content">
++                  <span className="font-medium">{a.id}</span> {a.text}
++                  <span className="block text-xs text-muted">{a.basis}</span>
++                </p>
++              ))}
++            </div>
++          )}
++          <div
++            className="flex flex-col gap-2"
++            data-testid="supervisor-criteria"
++          >
++            <span className="text-xs text-muted">
++              {t(I18nKey.SUPERVISOR$CRITERIA)}
++            </span>
++            {plan.criteria.map((c) => (
++              <div key={c.id} className="rounded bg-surface-raised p-2 text-sm">
++                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
++                  <span className="font-medium text-content">
++                    {criterionLabel(c)}
++                  </span>
++                  <span>
++                    {t(I18nKey.SUPERVISOR$COVERS, {
++                      ids: (c.requirementIds ?? []).join(", ") || "-",
++                    })}
++                  </span>
++                </div>
++                <p className="text-content">{c.text}</p>
++              </div>
++            ))}
++          </div>
++          {(plan.proposedChanges ?? []).length > 0 && (
++            <div className="flex flex-col gap-1">
++              <span className="text-xs text-muted">
++                {t(I18nKey.SUPERVISOR$AFFECTED_PATHS)}
++              </span>
++              {plan.proposedChanges!.map((p) => (
++                <p key={p.path} className="text-sm text-content">
++                  <span className="font-medium">{p.action}</span> {p.path}
++                  <span className="block text-xs text-muted">{p.reason}</span>
++                </p>
++              ))}
++            </div>
++          )}
++          {(plan.memoryCited ?? []).length > 0 && (
++            <p className="text-xs text-muted">
++              {t(I18nKey.SUPERVISOR$MEMORY_CITED, {
++                ids: plan.memoryCited!.join(", "),
++              })}
++            </p>
++          )}
++        </SupervisorSection>
++      )}
++
++      {detail.facts && (
++        <SupervisorSection
++          title={t(I18nKey.SUPERVISOR$FACTS, {
++            count: detail.facts.facts.length,
++          })}
++          testId="supervisor-facts"
++        >
++          <ul className="flex flex-col gap-1 text-sm">
++            {detail.facts.facts.map((f) => (
++              <li key={f.id} className="text-content">
++                <span className="font-medium">{f.id}</span>{" "}
++                <span className="text-xs text-muted">{f.kind}</span>{" "}
++                {f.statement}
++              </li>
++            ))}
++          </ul>
++        </SupervisorSection>
++      )}
++    </div>
++  );
++}
++
++function TimelinePanel({
++  detail,
++  journal,
++}: {
++  detail: SupervisorTaskDetail;
++  journal?: SupervisorJournalView;
++}) {
++  const { t } = useTranslation("openhands");
++  const [showAll, setShowAll] = React.useState(false);
++  const entries = (journal?.entries ?? []).filter(
++    (e) => showAll || !SUPERVISOR_BOOKKEEPING_TYPES.has(e.type),
++  );
++  return (
++    <div className="flex flex-col gap-4" data-testid="supervisor-timeline">
++      {detail.reasoning.length > 0 && (
++        <SupervisorSection title={t(I18nKey.SUPERVISOR$REASONER_DECISIONS)}>
++          {detail.reasoning.map((r) => (
++            <div
++              key={r.n}
++              className="flex flex-col gap-1 text-sm"
++              data-testid={`supervisor-reasoning-${r.n}`}
++            >
++              <span className="text-xs text-muted">
++                {meta(`#${r.n}`, formatTime(r.at), r.purpose)}
++              </span>
++              <span className="font-medium text-content">
++                {r.action ?? r.error}
++              </span>
++              {r.rationale && (
++                <p className="whitespace-pre-wrap text-content">
++                  {r.rationale}
++                </p>
++              )}
++            </div>
++          ))}
++        </SupervisorSection>
++      )}
++      <SupervisorSection
++        title={t(I18nKey.SUPERVISOR$JOURNAL, {
++          count: journal?.entries.length ?? 0,
++        })}
++      >
++        <label className="flex items-center gap-2 text-xs text-muted">
++          <input
++            type="checkbox"
++            checked={showAll}
++            onChange={(e) => setShowAll(e.target.checked)}
++            data-testid="supervisor-show-bookkeeping"
++          />
++          {t(I18nKey.SUPERVISOR$SHOW_BOOKKEEPING)}
++        </label>
++        {journal && <SupervisorIntegrityNotice integrity={journal.integrity} />}
++        {entries.length === 0 ? (
++          <p className="text-sm text-muted">{t(I18nKey.SUPERVISOR$NONE)}</p>
++        ) : (
++          <ol className="flex flex-col gap-1" data-testid="supervisor-journal">
++            {entries.map((e) => (
++              <li
++                key={e.seq}
++                data-testid={`supervisor-journal-${e.seq}`}
++                className="grid grid-cols-12 gap-2 border-b border-border-subtle pb-1 text-xs"
++              >
++                <span className="col-span-2 text-muted">
++                  {meta(`#${e.seq}`, new Date(e.ts).toLocaleTimeString())}
++                </span>
++                <span className="col-span-2 font-medium text-content">
++                  {e.type}
++                </span>
++                <span className="col-span-8 whitespace-pre-wrap text-content">
++                  {summarizeJournalEntry(e)}
++                </span>
++              </li>
++            ))}
++          </ol>
++        )}
++      </SupervisorSection>
++    </div>
++  );
++}
++
++function WorkerCard({ worker }: { worker: SupervisorWorker }) {
++  const { t } = useTranslation("openhands");
++  const [open, setOpen] = React.useState(false);
++  const live = !worker.retired && worker.status === "active";
++  return (
++    <div
++      className="flex flex-col gap-2 rounded border border-border-subtle p-3"
++      data-testid={`supervisor-worker-${worker.conversationId}`}
++    >
++      <div className="flex flex-wrap items-center gap-2 text-sm">
++        <span className="font-medium text-content">{worker.role}</span>
++        <span className="text-xs text-muted">{worker.engine}</span>
++        <span className="text-xs text-muted">{worker.status}</span>
++        {worker.retired && (
++          <span className="rounded-full bg-surface-raised px-2 py-0.5 text-xs text-muted">
++            {t(I18nKey.SUPERVISOR$RETIRED)}
++          </span>
++        )}
++      </div>
++      <div className="flex flex-col text-xs text-muted">
++        <span>
++          {t(I18nKey.SUPERVISOR$CONVERSATION_ID, { id: worker.conversationId })}
++        </span>
++        {worker.acpSessionId && (
++          <span>
++            {t(I18nKey.SUPERVISOR$ACP_SESSION, { id: worker.acpSessionId })}
++          </span>
++        )}
++        <span>{formatTime(worker.createdAt)}</span>
++      </div>
++      <button
++        type="button"
++        className="w-fit text-xs text-link underline"
++        onClick={() => setOpen((v) => !v)}
++        data-testid="supervisor-toggle-conversation"
++      >
++        {open
++          ? t(I18nKey.SUPERVISOR$HIDE_CONVERSATION)
++          : t(I18nKey.SUPERVISOR$SHOW_CONVERSATION)}
++      </button>
++      {open && (
++        <SupervisorWorkerConversation
++          conversationId={worker.conversationId}
++          live={live}
++        />
++      )}
++    </div>
++  );
++}
++
++function WorkersPanel({ detail }: { detail: SupervisorTaskDetail }) {
++  const { t } = useTranslation("openhands");
++  return (
++    <div className="flex flex-col gap-3" data-testid="supervisor-workers">
++      {detail.workers.length === 0 ? (
++        <p className="text-sm text-muted">{t(I18nKey.SUPERVISOR$NO_WORKERS)}</p>
++      ) : (
++        detail.workers.map((w) => (
++          <WorkerCard key={w.conversationId} worker={w} />
++        ))
++      )}
++    </div>
++  );
++}
++
++const minutes = (ms?: number) =>
++  ms === undefined ? "" : `${(ms / 60_000).toFixed(1)} min`;
++
++function ResourcesPanel({
++  detail,
++  health,
++}: {
++  detail: SupervisorTaskDetail;
++  health?: SupervisorHealth;
++}) {
++  const { t } = useTranslation("openhands");
++  const b = detail.summary.budgets ?? {};
++  const u = detail.summary.used ?? {};
++  const rows: { key: I18nKey; used?: number; max?: number }[] = [
++    {
++      key: I18nKey.SUPERVISOR$BUDGET_REASONER,
++      used: u.reasonerCalls,
++      max: b.maxReasonerCalls,
++    },
++    {
++      key: I18nKey.SUPERVISOR$BUDGET_LAUNCHES,
++      used: u.workerLaunches,
++      max: b.maxWorkerLaunches,
++    },
++    {
++      key: I18nKey.SUPERVISOR$BUDGET_VERIFICATIONS,
++      used: u.verificationRuns,
++      max: b.maxVerificationRuns,
++    },
++    {
++      key: I18nKey.SUPERVISOR$BUDGET_TURNS,
++      used: u.workerTurns,
++      max: b.maxWorkerTurns,
++    },
++    {
++      key: I18nKey.SUPERVISOR$BUDGET_READ_ONLY,
++      used: u.readOnlyWorkerRuns,
++      max: b.maxReadOnlyWorkerRuns,
++    },
++  ];
++  const time = detail.metrics?.time;
++  const tokens = detail.metrics?.tokens;
++  return (
++    <div className="flex flex-col gap-4" data-testid="supervisor-resources">
++      <SupervisorSection title={t(I18nKey.SUPERVISOR$BUDGETS)}>
++        {rows.map((r) => (
++          <div key={r.key} className="flex justify-between text-sm">
++            <span className="text-muted">{t(r.key)}</span>
++            <span className="text-content">{ratio(r.used, r.max)}</span>
++          </div>
++        ))}
++      </SupervisorSection>
++      {time && (
++        <SupervisorSection title={t(I18nKey.SUPERVISOR$TIME)}>
++          <div className="flex justify-between text-sm">
++            <span className="text-muted">
++              {t(I18nKey.SUPERVISOR$TIME_ACTIVE)}
++            </span>
++            <span className="text-content">
++              {ratio(minutes(time.activeMs), minutes(b.maxActiveMs))}
++            </span>
++          </div>
++          <div className="flex justify-between text-sm">
++            <span className="text-muted">
++              {t(I18nKey.SUPERVISOR$TIME_WAITING)}
++            </span>
++            <span className="text-content">{minutes(time.waitingHumanMs)}</span>
++          </div>
++          <div className="flex justify-between text-sm">
++            <span className="text-muted">
++              {t(I18nKey.SUPERVISOR$TIME_OFFLINE)}
++            </span>
++            <span className="text-content">{minutes(time.offlineMs)}</span>
++          </div>
++        </SupervisorSection>
++      )}
++      <SupervisorSection title={t(I18nKey.SUPERVISOR$TOKENS)}>
++        {tokens && (
++          <div className="flex justify-between text-sm">
++            <span className="text-muted">
++              {t(I18nKey.SUPERVISOR$REASONER_TOKENS)}
++            </span>
++            <span
++              className="text-content"
++              data-testid="supervisor-reasoner-tokens"
++            >
++              {[
++                tokens.input,
++                tokens.output,
++                tokens.cacheRead,
++                tokens.cacheCreation,
++              ].join(" / ")}
++            </span>
++          </div>
++        )}
++        <div className="flex justify-between text-sm">
++          <span className="text-muted">
++            {t(I18nKey.SUPERVISOR$WORKER_TOKENS)}
++          </span>
++          <span className="text-muted" data-testid="supervisor-worker-tokens">
++            {t(I18nKey.SUPERVISOR$NOT_MEASURED)}
++          </span>
++        </div>
++        {health?.subscription && (
++          <p className="text-xs text-muted">
++            {t(I18nKey.SUPERVISOR$SUBSCRIPTION_VALUE, {
++              fiveHour: `${Math.round((health.subscription.fiveHourUtilization ?? 0) * 100)}%`,
++              sevenDay: `${Math.round((health.subscription.sevenDayUtilization ?? 0) * 100)}%`,
++              at: formatTime(health.subscription.at),
++            })}
++          </p>
++        )}
++      </SupervisorSection>
++    </div>
++  );
++}
++
++export function SupervisorTaskView({
++  detail,
++  journal,
++  health,
++}: {
++  detail: SupervisorTaskDetail;
++  journal?: SupervisorJournalView;
++  health?: SupervisorHealth;
++}) {
++  const { t } = useTranslation("openhands");
++  const [tab, setTab] = React.useState<Tab>("plan");
++  const s = detail.summary;
++  const terminal = SUPERVISOR_TERMINAL_MODES.includes(s.mode ?? "");
++  return (
++    <div className="flex flex-col gap-4" data-testid="supervisor-task-view">
++      <NavigationLink to={SUPERVISOR_PATH} className="text-xs text-link">
++        {t(I18nKey.SUPERVISOR$BACK)}
++      </NavigationLink>
++      <header className="flex flex-col gap-2">
++        <div className="flex flex-wrap items-center gap-2">
++          <h1 className="text-xl font-semibold text-content">
++            {s.title ?? s.id}
++          </h1>
++          <SupervisorModeBadge mode={s.mode} group={s.group} />
++          <SupervisorReadOnlyBadge />
++          {!terminal && (
++            <span
++              className="text-xs text-feedback-success"
++              data-testid="supervisor-live"
++            >
++              {t(I18nKey.SUPERVISOR$LIVE)}
++            </span>
++          )}
++        </div>
++        <div className="flex flex-wrap gap-x-3 text-xs text-muted">
++          <span>{s.id}</span>
++          {s.projectId && <span>{s.projectId}</span>}
++          {s.createdAt && (
++            <span>
++              {t(I18nKey.SUPERVISOR$CREATED, { when: formatTime(s.createdAt) })}
++            </span>
++          )}
++          {s.retryOf && (
++            <span>{t(I18nKey.SUPERVISOR$RETRY_OF, { id: s.retryOf })}</span>
++          )}
++        </div>
++        {s.modeReason && (
++          <p
++            className="text-sm text-content"
++            data-testid="supervisor-mode-reason"
++          >
++            {s.modeReason}
++          </p>
++        )}
++        <SupervisorIntegrityNotice integrity={s.integrity} />
++        {s.awaiting && (
++          <div className="flex flex-col gap-2 rounded border border-border-subtle p-3">
++            <SupervisorAwaitingLabel awaiting={s.awaiting} />
++            <SupervisorCliHint taskId={s.id} awaiting={s.awaiting} />
++          </div>
++        )}
++      </header>
++      <div role="tablist" className="flex gap-1 border-b border-border-subtle">
++        {TABS.map(({ id, key }) => (
++          <button
++            key={id}
++            type="button"
++            role="tab"
++            aria-selected={tab === id}
++            data-testid={`supervisor-tab-${id}`}
++            onClick={() => setTab(id)}
++            className={cn(
++              "px-3 py-2 text-sm",
++              tab === id
++                ? "border-b-2 border-accent text-content"
++                : "text-muted",
++            )}
++          >
++            {t(key)}
++          </button>
++        ))}
++      </div>
++      {tab === "plan" && <PlanPanel detail={detail} />}
++      {tab === "timeline" && (
++        <TimelinePanel detail={detail} journal={journal} />
++      )}
++      {tab === "workers" && <WorkersPanel detail={detail} />}
++      {tab === "resources" && (
++        <ResourcesPanel detail={detail} health={health} />
++      )}
++    </div>
++  );
++}
+diff --git a/src/components/features/supervisor/supervisor-timeline-summary.ts b/src/components/features/supervisor/supervisor-timeline-summary.ts
+new file mode 100644
+index 000000000..f08eb6f29
+--- /dev/null
++++ b/src/components/features/supervisor/supervisor-timeline-summary.ts
+@@ -0,0 +1,80 @@
++import type { SupervisorJournalEntry } from "#/api/supervisor/supervisor.types";
++
++/**
++ * Journal record types that are internal bookkeeping (budgets, heartbeats,
++ * checkpoints). Hidden by default in the timeline; never removed.
++ */
++export const SUPERVISOR_BOOKKEEPING_TYPES: ReadonlySet<string> = new Set([
++  "run.heartbeat",
++  "budget.used",
++  "turn.accounted",
++  "ownership.checkpoint",
++  "dispatch.submission",
++  "approval.cleared",
++  "finalize.step",
++  "baseline.recorded",
++]);
++
++const str = (v: unknown) => (typeof v === "string" ? v : "");
++const clip = (s: string, n = 400) =>
++  s.length > n ? `${s.slice(0, n - 1)}…` : s;
++
++/**
++ * A one-line rendering of a journal record, built only from the record's own
++ * data (identifiers, states and the Supervisor's recorded text).
++ */
++export function summarizeJournalEntry(e: SupervisorJournalEntry): string {
++  const d = e.data ?? {};
++  switch (e.type) {
++    case "observation":
++      return clip(`${str(d.kind)}: ${str(d.summary)}`);
++    case "mode.changed":
++      return clip(`${str(d.mode)}${d.reason ? ` · ${str(d.reason)}` : ""}`);
++    case "task.created":
++      return clip(str(d.title));
++    case "requirement.recorded":
++      return clip(`${str(d.id)} (${str(d.source)}) ${str(d.text)}`);
++    case "decision.recorded":
++      return clip(str(d.text));
++    case "plan.proposed": {
++      const plan = (d.plan ?? {}) as { version?: number; approach?: string };
++      return clip(`v${plan.version ?? "?"} · ${str(plan.approach)}`);
++    }
++    case "plan.approved":
++      return `v${String(d.version ?? "?")}`;
++    case "plan.rejected":
++      return clip(`v${String(d.version ?? "?")} · ${str(d.reason)}`);
++    case "questions.asked":
++      return clip(
++        ((d.questions as { text?: string }[] | undefined) ?? [])
++          .map((q) => str(q.text))
++          .join(" | "),
++      );
++    case "question.answered":
++      return clip(`${str(d.id)} · ${str(d.answer)}`);
++    case "worker.created":
++      return `${str(d.role)} · ${str(d.engine)} · ${str(d.conversationId)}`;
++    case "worker.status":
++      return `${str(d.conversationId)} · ${str(d.status)}`;
++    case "dispatch.planned":
++      return `${str(d.id)} · ${str(d.role)} · ${str(d.kind)}`;
++    case "dispatch.state":
++      return clip(
++        `${str(d.id)} · ${str(d.state)}${d.note ? ` · ${str(d.note)}` : ""}`,
++      );
++    case "verification.recorded": {
++      const tests = (d.tests as unknown[] | undefined) ?? [];
++      return `${str(d.id)} · passed=${String(d.passed)} · tests=${tests.length}`;
++    }
++    case "review.recorded":
++      return `${str(d.id)} · ${str(d.outcome)} · scope=${str(d.scope)}`;
++    case "gate.rejected":
++      return clip(str(d.signature));
++    case "evidence.accepted":
++      return `${String(d.records ?? "")} · ${str(d.candidateId).slice(0, 12)}`;
++    case "delivery.state":
++      return `${str(d.state)} · ${str(d.artifactSha).slice(0, 12)}`;
++    default:
++      return clip(JSON.stringify(d), 240);
++  }
++}
+diff --git a/src/components/features/supervisor/supervisor-worker-conversation.tsx b/src/components/features/supervisor/supervisor-worker-conversation.tsx
+new file mode 100644
+index 000000000..db2955643
+--- /dev/null
++++ b/src/components/features/supervisor/supervisor-worker-conversation.tsx
+@@ -0,0 +1,76 @@
++import React from "react";
++import { useTranslation } from "react-i18next";
++import { I18nKey } from "#/i18n/declaration";
++import { Messages } from "#/components/conversation-events/chat/messages";
++import { shouldRenderEvent } from "#/components/conversation-events/chat/event-content-helpers/should-render-event";
++import { LoadingSpinner } from "#/components/shared/loading-spinner";
++import { handleEventForUI } from "#/utils/handle-event-for-ui";
++import type { OpenHandsEvent } from "#/types/agent-server/core";
++import { useSupervisorWorkerEvents } from "#/hooks/query/use-supervisor";
++
++/**
++ * A Supervisor worker's conversation, rendered with the existing read-only
++ * conversation renderer (the shared-conversation path): no composer and no
++ * actions, so the dashboard can never send a message to a supervised worker.
++ * A conversation that is not on the Agent Server Canvas is connected to is
++ * shown as unavailable, never linked to something else.
++ */
++export function SupervisorWorkerConversation({
++  conversationId,
++  live,
++}: {
++  conversationId: string;
++  live: boolean;
++}) {
++  const { t } = useTranslation("openhands");
++  const { data, isLoading, isError } = useSupervisorWorkerEvents(
++    conversationId,
++    live,
++  );
++  const events = data ?? [];
++  const renderable = React.useMemo(
++    () =>
++      events
++        .reduce<OpenHandsEvent[]>(
++          (ui, event) => handleEventForUI(event, ui),
++          [],
++        )
++        .filter(shouldRenderEvent),
++    [events],
++  );
++
++  if (isLoading) {
++    return (
++      <div className="flex justify-center py-4">
++        <LoadingSpinner size="small" />
++      </div>
++    );
++  }
++  if (isError) {
++    return (
++      <p
++        data-testid="supervisor-conversation-unavailable"
++        className="text-sm text-muted"
++      >
++        {t(I18nKey.SUPERVISOR$CONVERSATION_UNAVAILABLE)}
++      </p>
++    );
++  }
++  return (
++    <div
++      data-testid="supervisor-conversation"
++      className="max-h-128 overflow-y-auto rounded border border-border-subtle p-3"
++    >
++      <p className="pb-2 text-xs text-muted">
++        {t(I18nKey.SUPERVISOR$CONVERSATION_READ_ONLY)}
++      </p>
++      {renderable.length > 0 ? (
++        <Messages messages={renderable} allEvents={events} readOnly />
++      ) : (
++        <p className="text-sm text-muted">
++          {t(I18nKey.CONVERSATION$NO_HISTORY_AVAILABLE)}
++        </p>
++      )}
++    </div>
++  );
++}
+diff --git a/src/constants/supervisor.ts b/src/constants/supervisor.ts
+new file mode 100644
+index 000000000..2e19561b3
+--- /dev/null
++++ b/src/constants/supervisor.ts
+@@ -0,0 +1,27 @@
++/** Routes of the read-only Supervisor dashboard (Slice 1). */
++export const SUPERVISOR_PATH = "/supervisor";
++export const SUPERVISOR_PROJECTS_PATH = "/supervisor/projects";
++
++export function supervisorTaskPath(taskId: string): string {
++  return `${SUPERVISOR_PATH}/tasks/${encodeURIComponent(taskId)}`;
++}
++
++/** The journal of a task you are looking at: near-live. */
++export const SUPERVISOR_LIVE_POLL_MS = 1_000;
++/** The cheap change feed that keeps lists current. */
++export const SUPERVISOR_CHANGES_POLL_MS = 2_000;
++/** Health of the Supervisor API and its Agent Server. */
++export const SUPERVISOR_HEALTH_POLL_MS = 10_000;
++/** A running worker's conversation on the Agent Server. */
++export const SUPERVISOR_WORKER_POLL_MS = 3_000;
++
++/** Supervisor modes after which a task never changes again. */
++export const SUPERVISOR_TERMINAL_MODES: readonly string[] = [
++  "Done",
++  "Failed",
++  "Cancelled",
++  "HandedOver",
++];
++
++/** The CLI the dashboard points to for every decision (Slice 1 is read-only). */
++export const SUPERVISOR_CLI = "node supervisor/src/cli.ts";
+diff --git a/src/fixtures/supervisor/supervisor-fixtures.ts b/src/fixtures/supervisor/supervisor-fixtures.ts
+new file mode 100644
+index 000000000..2b5ce7083
+--- /dev/null
++++ b/src/fixtures/supervisor/supervisor-fixtures.ts
+@@ -0,0 +1,224 @@
++import type {
++  SupervisorHealth,
++  SupervisorJournalEntry,
++  SupervisorProject,
++  SupervisorTaskDetail,
++  SupervisorTaskSummary,
++} from "#/api/supervisor/supervisor.types";
++
++/** Demo data shaped like the Supervisor dashboard API (read-only, Slice 1). */
++export const SUPERVISOR_DEMO_HEALTH: SupervisorHealth = {
++  ok: true,
++  readOnly: true,
++  home: { path: "/Users/demo/.agent-v", initialized: true },
++  agentServer: {
++    url: "http://127.0.0.1:18000",
++    reachable: true,
++    version: "1.63.1",
++    status: 200,
++  },
++  subscription: {
++    at: "2026-11-25T10:00:00.000Z",
++    fiveHourUtilization: 0.27,
++    sevenDayUtilization: 0.42,
++    taskId: "t-demoawait001",
++  },
++};
++
++const BUDGETS = {
++  maxWorkerTurns: 8,
++  maxReasonerCalls: 8,
++  maxVerificationRuns: 3,
++  maxWorkerLaunches: 1,
++  maxReadOnlyWorkerRuns: 1,
++  maxActiveMs: 1_800_000,
++};
++
++export const SUPERVISOR_DEMO_TASKS: SupervisorTaskSummary[] = [
++  {
++    id: "t-demoawait001",
++    title: "Add an info endpoint",
++    projectId: "demo-project",
++    mode: "AwaitingApproval",
++    modeReason: "plan v1 awaits the engineer's approval",
++    group: "awaiting",
++    awaiting: { kind: "plan-approval", ref: "plan-v1" },
++    createdAt: "2026-11-25T09:00:00.000Z",
++    lastSeq: 12,
++    lastActivityAt: "2026-11-25T09:05:00.000Z",
++    budgets: BUDGETS,
++    used: { reasonerCalls: 2, workerLaunches: 0, verificationRuns: 0 },
++    workers: { total: 0, active: 0 },
++    integrity: { status: "ok" },
++  },
++  {
++    id: "t-demorunning1",
++    title: "Add a status endpoint",
++    projectId: "demo-project",
++    mode: "Executing",
++    modeReason: "plan approved",
++    group: "active",
++    createdAt: "2026-11-25T08:00:00.000Z",
++    lastSeq: 40,
++    lastActivityAt: "2026-11-25T09:06:00.000Z",
++    budgets: BUDGETS,
++    used: { reasonerCalls: 4, workerLaunches: 1, verificationRuns: 1 },
++    workers: { total: 1, active: 1 },
++    integrity: { status: "ok" },
++  },
++  {
++    id: "t-demodone0001",
++    title: "Add a version endpoint",
++    projectId: "demo-project",
++    mode: "Done",
++    modeReason: "delivered (inspected) and accepted by the engineer",
++    group: "done",
++    createdAt: "2026-11-24T08:00:00.000Z",
++    lastSeq: 90,
++    lastActivityAt: "2026-11-24T10:00:00.000Z",
++    workers: { total: 2, active: 0 },
++    integrity: { status: "ok" },
++  },
++];
++
++export const SUPERVISOR_DEMO_DETAIL: SupervisorTaskDetail = {
++  summary: SUPERVISOR_DEMO_TASKS[0],
++  state: {
++    id: "t-demoawait001",
++    title: "Add an info endpoint",
++    description: "Implement GET /api/info returning the name and description.",
++    mode: "AwaitingApproval",
++    modeReason: "plan v1 awaits the engineer's approval",
++    constraints: [],
++    requirements: [
++      {
++        id: "R1",
++        text: "Add an info endpoint: Implement GET /api/info returning the name and description.",
++        source: "task",
++        status: "active",
++      },
++    ],
++    questions: [
++      {
++        id: "q-demo1",
++        text: "What description text should GET /api/info return?",
++        kind: "requirement",
++        answer: "A demo description.",
++      },
++    ],
++    plan: {
++      version: 1,
++      status: "draft",
++      approach:
++        "InfoController delegates to InfoService, which returns an InfoResponse record.",
++      steps: [
++        "Create InfoResponse",
++        "Create InfoService",
++        "Create InfoController",
++      ],
++      criteria: [
++        {
++          id: "AC1",
++          text: "GET /api/info returns HTTP 200 with name and description.",
++          evidenceType: "test",
++          requirementIds: ["R1"],
++          revision: 1,
++        },
++      ],
++      touchSet: ["src/main/java/**"],
++      assumptions: [
++        {
++          id: "A1",
++          text: "JSON fields are name and description.",
++          basis: "R1",
++        },
++      ],
++      proposedChanges: [
++        {
++          path: "src/main/java/InfoController.java",
++          action: "create",
++          reason: "the endpoint",
++        },
++      ],
++      memoryCited: ["mem-demo-1"],
++    },
++    budgets: BUDGETS,
++    used: { reasonerCalls: 2 },
++  },
++  workers: [],
++  facts: {
++    identity: "1e578f4c9d35",
++    files: 14,
++    facts: [
++      {
++        id: "F10",
++        kind: "config-file",
++        statement:
++          "application.properties exists with keys: spring.application.name, app.version",
++      },
++    ],
++  },
++  metrics: {
++    tokens: {
++      calls: 2,
++      input: 4,
++      output: 3721,
++      cacheRead: 4750,
++      cacheCreation: 13971,
++    },
++    workers: { launches: 0 },
++    time: { activeMs: 60_000, waitingHumanMs: 120_000, offlineMs: 0 },
++  },
++  reasoning: [
++    {
++      n: 1,
++      at: "2026-11-25T09:01:00.000Z",
++      purpose: "planning",
++      action: "ASK_USER",
++      rationale: "The description text is a business decision.",
++    },
++  ],
++};
++
++export const SUPERVISOR_DEMO_JOURNAL: SupervisorJournalEntry[] = [
++  {
++    seq: 1,
++    ts: "2026-11-25T09:00:00.000Z",
++    type: "task.created",
++    data: { title: "Add an info endpoint" },
++  },
++  {
++    seq: 2,
++    ts: "2026-11-25T09:00:01.000Z",
++    type: "requirement.recorded",
++    data: { id: "R1", source: "task", text: "Add an info endpoint" },
++  },
++  {
++    seq: 3,
++    ts: "2026-11-25T09:00:02.000Z",
++    type: "budget.used",
++    data: { field: "reasonerCalls", delta: 1 },
++  },
++  {
++    seq: 4,
++    ts: "2026-11-25T09:01:00.000Z",
++    type: "mode.changed",
++    data: {
++      mode: "AwaitingApproval",
++      reason: "plan v1 awaits the engineer's approval",
++    },
++  },
++];
++
++export const SUPERVISOR_DEMO_PROJECTS: SupervisorProject[] = [
++  {
++    id: "demo-project",
++    path: "/Users/demo/projects/demo",
++    kind: "personal",
++    verify: [{ id: "verify1", argv: ["mvn", "-q", "-B", "test"] }],
++    egress: ["repo.maven.apache.org"],
++    forbiddenPaths: ["pom.xml"],
++    testGlobs: ["src/test/**/*.java"],
++    tasks: SUPERVISOR_DEMO_TASKS.map((t) => t.id),
++  },
++];
+diff --git a/src/hooks/query/use-supervisor.ts b/src/hooks/query/use-supervisor.ts
+new file mode 100644
+index 000000000..59d3105a2
+--- /dev/null
++++ b/src/hooks/query/use-supervisor.ts
+@@ -0,0 +1,263 @@
++import React from "react";
++import { useQuery, useQueryClient } from "@tanstack/react-query";
++import { SupervisorService } from "#/api/supervisor/supervisor.api";
++import type {
++  SupervisorIntegrity,
++  SupervisorJournalEntry,
++  SupervisorJournalPage,
++} from "#/api/supervisor/supervisor.types";
++import EventService from "#/api/event-service/event-service.api";
++import type { OpenHandsEvent } from "#/types/agent-server/core";
++import { useActiveBackend } from "#/contexts/active-backend-context";
++import {
++  SUPERVISOR_CHANGES_POLL_MS,
++  SUPERVISOR_HEALTH_POLL_MS,
++  SUPERVISOR_LIVE_POLL_MS,
++  SUPERVISOR_TERMINAL_MODES,
++  SUPERVISOR_WORKER_POLL_MS,
++} from "#/constants/supervisor";
++
++/**
++ * Every Supervisor query sits under ["supervisor", backend, revision]: a
++ * backend switch never shows another backend's Supervisor, and one
++ * invalidation of the root refreshes everything.
++ */
++export const supervisorQueryRoot = (backend: {
++  id: string;
++  connectionRevision?: number;
++}) => ["supervisor", backend.id, backend.connectionRevision ?? 0] as const;
++
++/** The Supervisor API's health; only a local backend can have one. */
++export function useSupervisorHealth() {
++  const { backend } = useActiveBackend();
++  return useQuery({
++    queryKey: [...supervisorQueryRoot(backend), "health"],
++    queryFn: SupervisorService.health,
++    enabled: backend.kind === "local",
++    refetchInterval: SUPERVISOR_HEALTH_POLL_MS,
++    refetchIntervalInBackground: false,
++    retry: false,
++    meta: { disableToast: true },
++  });
++}
++
++/** Whether the read-only Supervisor dashboard API answers on this backend. */
++export function useSupervisorAvailable(): boolean {
++  const { data } = useSupervisorHealth();
++  return data?.ok === true;
++}
++
++/**
++ * Follows the Supervisor's change feed (journal sizes) and refreshes the
++ * lists and the task views whose journal changed. The journal is the only
++ * source of truth: nothing here is kept beyond the query cache.
++ */
++export function useSupervisorSync(enabled: boolean) {
++  const { backend } = useActiveBackend();
++  const queryClient = useQueryClient();
++  const root = supervisorQueryRoot(backend);
++  const { data } = useQuery({
++    queryKey: [...root, "changes"],
++    queryFn: SupervisorService.changes,
++    enabled,
++    refetchInterval: SUPERVISOR_CHANGES_POLL_MS,
++    refetchIntervalInBackground: false,
++    retry: false,
++    meta: { disableToast: true },
++  });
++  const previous = React.useRef<Map<string, number> | null>(null);
++  React.useEffect(() => {
++    if (!data) return;
++    const next = new Map(data.tasks.map((t) => [t.id, t.size]));
++    const prev = previous.current;
++    previous.current = next;
++    if (!prev) return;
++    const changed = [...next].filter(([id, size]) => prev.get(id) !== size);
++    const removed = [...prev.keys()].some((id) => !next.has(id));
++    if (!changed.length && !removed && prev.size === next.size) return;
++    queryClient.invalidateQueries({ queryKey: [...root, "tasks"] });
++    queryClient.invalidateQueries({ queryKey: [...root, "projects"] });
++    for (const [id] of changed) {
++      queryClient.invalidateQueries({ queryKey: [...root, "task", id] });
++    }
++    // Sync with the external Supervisor state; the root identity is stable per backend.
++  }, [data, queryClient, backend.id, backend.connectionRevision]);
++}
++
++export function useSupervisorTasks(enabled: boolean) {
++  const { backend } = useActiveBackend();
++  return useQuery({
++    queryKey: [...supervisorQueryRoot(backend), "tasks"],
++    queryFn: SupervisorService.tasks,
++    enabled,
++    retry: false,
++    meta: { disableToast: true },
++  });
++}
++
++export function useSupervisorProjects(enabled: boolean) {
++  const { backend } = useActiveBackend();
++  return useQuery({
++    queryKey: [...supervisorQueryRoot(backend), "projects"],
++    queryFn: SupervisorService.projects,
++    enabled,
++    retry: false,
++    meta: { disableToast: true },
++  });
++}
++
++export function useSupervisorTask(taskId: string | undefined, live: boolean) {
++  const { backend } = useActiveBackend();
++  return useQuery({
++    queryKey: [...supervisorQueryRoot(backend), "task", taskId, "detail"],
++    queryFn: () => SupervisorService.task(taskId!),
++    enabled: !!taskId,
++    refetchInterval: (query) =>
++      live &&
++      !SUPERVISOR_TERMINAL_MODES.includes(query.state.data?.summary.mode ?? "")
++        ? SUPERVISOR_LIVE_POLL_MS * 2
++        : false,
++    refetchIntervalInBackground: false,
++    retry: false,
++    meta: { disableToast: true },
++  });
++}
++
++export interface SupervisorJournalView {
++  entries: SupervisorJournalEntry[];
++  lastSeq: number;
++  integrity: SupervisorIntegrity;
++  /** How many times the view had to be rebuilt from the first record. */
++  resyncs: number;
++}
++
++/**
++ * Appends one page of the journal to what is already shown. Records are
++ * contiguous by sequence number, so anything else (a gap, an overlap, a
++ * journal that got shorter) is never patched over: the view is rebuilt from
++ * the first record instead. Nothing is duplicated and nothing is skipped.
++ */
++export function mergeJournalPage(
++  prev: SupervisorJournalView,
++  page: SupervisorJournalPage,
++): { view: SupervisorJournalView; resync: boolean } {
++  const cursor = prev.entries.at(-1)?.seq ?? 0;
++  const first = page.entries[0]?.seq;
++  if (page.lastSeq < cursor || (first !== undefined && first !== cursor + 1)) {
++    return {
++      view: {
++        entries: [],
++        lastSeq: 0,
++        integrity: page.integrity,
++        resyncs: prev.resyncs + 1,
++      },
++      resync: true,
++    };
++  }
++  for (let i = 1; i < page.entries.length; i += 1) {
++    if (page.entries[i].seq !== page.entries[i - 1].seq + 1) {
++      return {
++        view: {
++          entries: [],
++          lastSeq: 0,
++          integrity: page.integrity,
++          resyncs: prev.resyncs + 1,
++        },
++        resync: true,
++      };
++    }
++  }
++  return {
++    view: {
++      entries: page.entries.length
++        ? prev.entries.concat(page.entries)
++        : prev.entries,
++      lastSeq: page.lastSeq,
++      integrity: page.integrity,
++      resyncs: prev.resyncs,
++    },
++    resync: false,
++  };
++}
++
++const EMPTY_JOURNAL: SupervisorJournalView = {
++  entries: [],
++  lastSeq: 0,
++  integrity: { status: "ok" },
++  resyncs: 0,
++};
++
++/** A task's journal, fetched incrementally (only records after what is shown). */
++export function useSupervisorJournal(
++  taskId: string | undefined,
++  live: boolean,
++) {
++  const { backend } = useActiveBackend();
++  const queryClient = useQueryClient();
++  return useQuery({
++    queryKey: [...supervisorQueryRoot(backend), "task", taskId, "journal"],
++    // Continue from what this query already shows (its own cached value).
++    queryFn: async ({ queryKey }): Promise<SupervisorJournalView> => {
++      let view =
++        queryClient.getQueryData<SupervisorJournalView>(queryKey) ??
++        EMPTY_JOURNAL;
++      for (let i = 0; i < 50; i += 1) {
++        const cursor = view.entries.at(-1)?.seq ?? 0;
++
++        const page = await SupervisorService.journal(taskId!, cursor);
++        const merged = mergeJournalPage(view, page);
++        view = merged.view;
++        if (!merged.resync && !page.hasMore) break;
++      }
++      return view;
++    },
++    enabled: !!taskId,
++    refetchInterval: live ? SUPERVISOR_LIVE_POLL_MS : false,
++    refetchIntervalInBackground: false,
++    retry: false,
++    meta: { disableToast: true },
++  });
++}
++
++/**
++ * A worker's conversation on the Agent Server Canvas is connected to, read
++ * through the typed client. A conversation that lives on another Agent Server
++ * (or no longer exists) is reported as an error, never shown as a different one.
++ */
++export function useSupervisorWorkerEvents(
++  conversationId: string | undefined,
++  live: boolean,
++) {
++  const { backend } = useActiveBackend();
++  return useQuery({
++    queryKey: [
++      ...supervisorQueryRoot(backend),
++      "worker-events",
++      conversationId,
++    ],
++    queryFn: async (): Promise<OpenHandsEvent[]> => {
++      const all: OpenHandsEvent[] = [];
++      let pageId: string | undefined;
++      for (let i = 0; i < 20; i += 1) {
++        const page = await EventService.searchEvents(
++          conversationId!,
++          null,
++          null,
++          {
++            limit: 100,
++            pageId,
++          },
++        );
++        all.push(...page.items);
++        if (!page.next_page_id) break;
++        pageId = page.next_page_id;
++      }
++      return all;
++    },
++    enabled: !!conversationId,
++    refetchInterval: live ? SUPERVISOR_WORKER_POLL_MS : false,
++    refetchIntervalInBackground: false,
++    retry: false,
++    meta: { disableToast: true },
++  });
++}
+diff --git a/src/i18n/translation.json b/src/i18n/translation.json
+index 3f1fded2d..45ea2f290 100644
+--- a/src/i18n/translation.json
++++ b/src/i18n/translation.json
+@@ -47158,5 +47158,1733 @@
+     "uk": "Відкрити {{ref}} на GitHub",
+     "ca": "Obre {{ref}} a GitHub",
+     "id": "Buka {{ref}} di GitHub"
++  },
++  "SUPERVISOR$ACP_SESSION": {
++    "en": "ACP session {{id}}",
++    "ja": "ACP セッション {{id}}",
++    "zh-CN": "ACP 会话 {{id}}",
++    "zh-TW": "ACP 工作階段 {{id}}",
++    "ko-KR": "ACP 세션 {{id}}",
++    "no": "ACP-økt {{id}}",
++    "it": "Sessione ACP {{id}}",
++    "pt": "Sessão ACP {{id}}",
++    "es": "Sesión ACP {{id}}",
++    "ar": "جلسة ACP {{id}}",
++    "fr": "Session ACP {{id}}",
++    "tr": "ACP oturumu {{id}}",
++    "de": "ACP-Sitzung {{id}}",
++    "uk": "Сеанс ACP {{id}}",
++    "ca": "Sessió ACP {{id}}",
++    "id": "Sesi ACP {{id}}"
++  },
++  "SUPERVISOR$ACTIVE_WORKERS": {
++    "en": "{{count}} active worker(s)",
++    "ja": "稼働中のワーカー {{count}}",
++    "zh-CN": "{{count}} 个活动工作进程",
++    "zh-TW": "{{count}} 個作用中的工作程序",
++    "ko-KR": "활성 워커 {{count}}개",
++    "no": "{{count}} aktive arbeidere",
++    "it": "{{count}} worker attivi",
++    "pt": "{{count}} worker(s) ativo(s)",
++    "es": "{{count}} trabajador(es) activo(s)",
++    "ar": "{{count}} عامل نشط",
++    "fr": "{{count}} worker(s) actif(s)",
++    "tr": "{{count}} etkin çalışan",
++    "de": "{{count}} aktive Worker",
++    "uk": "Активних виконавців: {{count}}",
++    "ca": "{{count}} treballador(s) actiu(s)",
++    "id": "{{count}} pekerja aktif"
++  },
++  "SUPERVISOR$AFFECTED_PATHS": {
++    "en": "Affected paths",
++    "ja": "影響を受けるパス",
++    "zh-CN": "受影响的路径",
++    "zh-TW": "受影響的路徑",
++    "ko-KR": "영향받는 경로",
++    "no": "Berørte stier",
++    "it": "Percorsi interessati",
++    "pt": "Caminhos afetados",
++    "es": "Rutas afectadas",
++    "ar": "المسارات المتأثرة",
++    "fr": "Chemins concernés",
++    "tr": "Etkilenen yollar",
++    "de": "Betroffene Pfade",
++    "uk": "Зачеплені шляхи",
++    "ca": "Camins afectats",
++    "id": "Jalur yang terdampak"
++  },
++  "SUPERVISOR$ASSUMPTIONS": {
++    "en": "Assumptions",
++    "ja": "前提",
++    "zh-CN": "假设",
++    "zh-TW": "假設",
++    "ko-KR": "가정",
++    "no": "Forutsetninger",
++    "it": "Ipotesi",
++    "pt": "Premissas",
++    "es": "Supuestos",
++    "ar": "الافتراضات",
++    "fr": "Hypothèses",
++    "tr": "Varsayımlar",
++    "de": "Annahmen",
++    "uk": "Припущення",
++    "ca": "Suposicions",
++    "id": "Asumsi"
++  },
++  "SUPERVISOR$AWAIT_AGENT_UNREACHABLE": {
++    "en": "Agent Server unreachable",
++    "ja": "Agent Server に到達できません",
++    "zh-CN": "无法访问 Agent Server",
++    "zh-TW": "無法連線至 Agent Server",
++    "ko-KR": "Agent Server에 연결할 수 없음",
++    "no": "Agent Server er utilgjengelig",
++    "it": "Agent Server non raggiungibile",
++    "pt": "Agent Server inacessível",
++    "es": "Agent Server inaccesible",
++    "ar": "تعذّر الوصول إلى Agent Server",
++    "fr": "Agent Server injoignable",
++    "tr": "Agent Server'a ulaşılamıyor",
++    "de": "Agent Server nicht erreichbar",
++    "uk": "Agent Server недоступний",
++    "ca": "Agent Server inaccessible",
++    "id": "Agent Server tidak dapat dijangkau"
++  },
++  "SUPERVISOR$AWAIT_ESCALATION": {
++    "en": "Escalated to you",
++    "ja": "あなたにエスカレーションされました",
++    "zh-CN": "已上报给您",
++    "zh-TW": "已呈報給您",
++    "ko-KR": "에스컬레이션됨",
++    "no": "Eskalert til deg",
++    "it": "Inoltrato a te",
++    "pt": "Escalonado para você",
++    "es": "Escalado a ti",
++    "ar": "تم تصعيده إليك",
++    "fr": "Remonté vers vous",
++    "tr": "Size iletildi",
++    "de": "An Sie eskaliert",
++    "uk": "Передано вам",
++    "ca": "Escalat a tu",
++    "id": "Dieskalasi ke Anda"
++  },
++  "SUPERVISOR$AWAIT_MEMORY": {
++    "en": "Memory approval",
++    "ja": "メモリの承認",
++    "zh-CN": "记忆审批",
++    "zh-TW": "記憶核准",
++    "ko-KR": "메모리 승인",
++    "no": "Godkjenning av minne",
++    "it": "Approvazione della memoria",
++    "pt": "Aprovação de memória",
++    "es": "Aprobación de memoria",
++    "ar": "الموافقة على الذاكرة",
++    "fr": "Approbation de la mémoire",
++    "tr": "Bellek onayı",
++    "de": "Speicherfreigabe",
++    "uk": "Схвалення пам’яті",
++    "ca": "Aprovació de memòria",
++    "id": "Persetujuan memori"
++  },
++  "SUPERVISOR$AWAIT_PLAN_APPROVAL": {
++    "en": "Plan awaiting your approval",
++    "ja": "計画があなたの承認を待っています",
++    "zh-CN": "计划等待您批准",
++    "zh-TW": "計畫等待您核准",
++    "ko-KR": "계획 승인 대기 중",
++    "no": "Plan venter på din godkjenning",
++    "it": "Piano in attesa di approvazione",
++    "pt": "Plano aguardando sua aprovação",
++    "es": "Plan pendiente de tu aprobación",
++    "ar": "الخطة بانتظار موافقتك",
++    "fr": "Plan en attente de votre approbation",
++    "tr": "Plan onayınızı bekliyor",
++    "de": "Plan wartet auf Ihre Freigabe",
++    "uk": "План очікує вашого схвалення",
++    "ca": "Pla pendent de la teva aprovació",
++    "id": "Rencana menunggu persetujuan Anda"
++  },
++  "SUPERVISOR$AWAIT_PLAN_REVISION": {
++    "en": "Plan revision awaiting your approval",
++    "ja": "計画の改訂があなたの承認を待っています",
++    "zh-CN": "计划修订等待您批准",
++    "zh-TW": "計畫修訂等待您核准",
++    "ko-KR": "계획 수정 승인 대기 중",
++    "no": "Planrevisjon venter på din godkjenning",
++    "it": "Revisione del piano in attesa di approvazione",
++    "pt": "Revisão do plano aguardando sua aprovação",
++    "es": "Revisión del plan pendiente de tu aprobación",
++    "ar": "مراجعة الخطة بانتظار موافقتك",
++    "fr": "Révision du plan en attente de votre approbation",
++    "tr": "Plan revizyonu onayınızı bekliyor",
++    "de": "Planänderung wartet auf Ihre Freigabe",
++    "uk": "Перегляд плану очікує вашого схвалення",
++    "ca": "Revisió del pla pendent de la teva aprovació",
++    "id": "Revisi rencana menunggu persetujuan Anda"
++  },
++  "SUPERVISOR$AWAIT_QUESTIONS": {
++    "en": "Questions for you ({{count}})",
++    "ja": "あなたへの質問 ({{count}})",
++    "zh-CN": "需要您回答的问题（{{count}}）",
++    "zh-TW": "需要您回答的問題（{{count}}）",
++    "ko-KR": "질문 ({{count}})",
++    "no": "Spørsmål til deg ({{count}})",
++    "it": "Domande per te ({{count}})",
++    "pt": "Perguntas para você ({{count}})",
++    "es": "Preguntas para ti ({{count}})",
++    "ar": "أسئلة لك ({{count}})",
++    "fr": "Questions pour vous ({{count}})",
++    "tr": "Size sorular ({{count}})",
++    "de": "Fragen an Sie ({{count}})",
++    "uk": "Запитання до вас ({{count}})",
++    "ca": "Preguntes per a tu ({{count}})",
++    "id": "Pertanyaan untuk Anda ({{count}})"
++  },
++  "SUPERVISOR$AWAIT_QUOTA": {
++    "en": "Waiting for subscription quota",
++    "ja": "サブスクリプションの上限待ち",
++    "zh-CN": "等待订阅配额",
++    "zh-TW": "等待訂閱配額",
++    "ko-KR": "구독 할당량 대기 중",
++    "no": "Venter på abonnementskvote",
++    "it": "In attesa della quota dell'abbonamento",
++    "pt": "Aguardando a cota da assinatura",
++    "es": "Esperando la cuota de la suscripción",
++    "ar": "بانتظار حصة الاشتراك",
++    "fr": "En attente du quota de l'abonnement",
++    "tr": "Abonelik kotası bekleniyor",
++    "de": "Wartet auf das Abonnement-Kontingent",
++    "uk": "Очікування квоти підписки",
++    "ca": "Esperant la quota de la subscripció",
++    "id": "Menunggu kuota langganan"
++  },
++  "SUPERVISOR$AWAIT_RELEASE": {
++    "en": "Released by you",
++    "ja": "あなたが解放しました",
++    "zh-CN": "已由您释放",
++    "zh-TW": "已由您釋放",
++    "ko-KR": "사용자가 해제함",
++    "no": "Frigitt av deg",
++    "it": "Rilasciato da te",
++    "pt": "Liberado por você",
++    "es": "Liberado por ti",
++    "ar": "حرّرته أنت",
++    "fr": "Libéré par vous",
++    "tr": "Sizin tarafınızdan serbest bırakıldı",
++    "de": "Von Ihnen freigegeben",
++    "uk": "Звільнено вами",
++    "ca": "Alliberat per tu",
++    "id": "Dilepas oleh Anda"
++  },
++  "SUPERVISOR$AWAIT_REVIEW": {
++    "en": "Ready for your review",
++    "ja": "レビュー待ち",
++    "zh-CN": "等待您审阅",
++    "zh-TW": "等待您審閱",
++    "ko-KR": "검토 준비됨",
++    "no": "Klar for din gjennomgang",
++    "it": "Pronto per la tua revisione",
++    "pt": "Pronto para sua revisão",
++    "es": "Listo para tu revisión",
++    "ar": "جاهز لمراجعتك",
++    "fr": "Prêt pour votre revue",
++    "tr": "İncelemenize hazır",
++    "de": "Bereit für Ihre Prüfung",
++    "uk": "Готово до вашого перегляду",
++    "ca": "A punt per a la teva revisió",
++    "id": "Siap untuk Anda tinjau"
++  },
++  "SUPERVISOR$AWAIT_SUSPENDED": {
++    "en": "Suspended (manual intervention)",
++    "ja": "一時停止（手動介入）",
++    "zh-CN": "已暂停（人工干预）",
++    "zh-TW": "已暫停（人工介入）",
++    "ko-KR": "일시 중지됨(수동 개입)",
++    "no": "Suspendert (manuell inngripen)",
++    "it": "Sospeso (intervento manuale)",
++    "pt": "Suspenso (intervenção manual)",
++    "es": "Suspendido (intervención manual)",
++    "ar": "معلّق (تدخل يدوي)",
++    "fr": "Suspendu (intervention manuelle)",
++    "tr": "Askıya alındı (manuel müdahale)",
++    "de": "Angehalten (manueller Eingriff)",
++    "uk": "Призупинено (ручне втручання)",
++    "ca": "Suspès (intervenció manual)",
++    "id": "Ditangguhkan (intervensi manual)"
++  },
++  "SUPERVISOR$AWAIT_UNCERTAIN": {
++    "en": "Uncertain instruction needs your decision",
++    "ja": "不確実な指示にあなたの判断が必要です",
++    "zh-CN": "不确定的指令需要您决定",
++    "zh-TW": "不確定的指令需要您決定",
++    "ko-KR": "불확실한 지시에 대한 결정 필요",
++    "no": "Usikker instruksjon trenger din avgjørelse",
++    "it": "Istruzione incerta: serve la tua decisione",
++    "pt": "Instrução incerta precisa da sua decisão",
++    "es": "Instrucción incierta: necesita tu decisión",
++    "ar": "تعليمة غير مؤكدة تحتاج إلى قرارك",
++    "fr": "Instruction incertaine : votre décision est requise",
++    "tr": "Belirsiz talimat kararınızı bekliyor",
++    "de": "Unsichere Anweisung braucht Ihre Entscheidung",
++    "uk": "Невизначена інструкція потребує вашого рішення",
++    "ca": "Instrucció incerta: cal la teva decisió",
++    "id": "Instruksi tidak pasti memerlukan keputusan Anda"
++  },
++  "SUPERVISOR$AWAIT_WAIVER": {
++    "en": "Waiver decision",
++    "ja": "免除の判断",
++    "zh-CN": "豁免决定",
++    "zh-TW": "豁免決定",
++    "ko-KR": "면제 결정",
++    "no": "Avgjørelse om unntak",
++    "it": "Decisione di deroga",
++    "pt": "Decisão de dispensa",
++    "es": "Decisión de exención",
++    "ar": "قرار الإعفاء",
++    "fr": "Décision de dérogation",
++    "tr": "Muafiyet kararı",
++    "de": "Ausnahmeentscheidung",
++    "uk": "Рішення щодо винятку",
++    "ca": "Decisió d'exempció",
++    "id": "Keputusan pengecualian"
++  },
++  "SUPERVISOR$AWAITING_NONE": {
++    "en": "Nothing is waiting for you.",
++    "ja": "あなたを待っているものはありません。",
++    "zh-CN": "没有等待您处理的事项。",
++    "zh-TW": "沒有等待您處理的事項。",
++    "ko-KR": "대기 중인 항목이 없습니다.",
++    "no": "Ingenting venter på deg.",
++    "it": "Nulla è in attesa di te.",
++    "pt": "Nada está aguardando você.",
++    "es": "Nada te está esperando.",
++    "ar": "لا يوجد ما ينتظرك.",
++    "fr": "Rien ne vous attend.",
++    "tr": "Sizi bekleyen bir şey yok.",
++    "de": "Nichts wartet auf Sie.",
++    "uk": "Ніщо не очікує на вас.",
++    "ca": "No hi ha res pendent per a tu.",
++    "id": "Tidak ada yang menunggu Anda."
++  },
++  "SUPERVISOR$AWAITING_TITLE": {
++    "en": "Awaiting you",
++    "ja": "あなたの対応待ち",
++    "zh-CN": "等待您处理",
++    "zh-TW": "等待您處理",
++    "ko-KR": "대기 중인 항목",
++    "no": "Venter på deg",
++    "it": "In attesa di te",
++    "pt": "Aguardando você",
++    "es": "Pendiente de ti",
++    "ar": "بانتظارك",
++    "fr": "En attente de vous",
++    "tr": "Sizi bekleyenler",
++    "de": "Wartet auf Sie",
++    "uk": "Очікує на вас",
++    "ca": "Pendent de tu",
++    "id": "Menunggu Anda"
++  },
++  "SUPERVISOR$BACK": {
++    "en": "← All tasks",
++    "ja": "← すべてのタスク",
++    "zh-CN": "← 所有任务",
++    "zh-TW": "← 所有任務",
++    "ko-KR": "← 모든 작업",
++    "no": "← Alle oppgaver",
++    "it": "← Tutte le attività",
++    "pt": "← Todas as tarefas",
++    "es": "← Todas las tareas",
++    "ar": "← كل المهام",
++    "fr": "← Toutes les tâches",
++    "tr": "← Tüm görevler",
++    "de": "← Alle Aufgaben",
++    "uk": "← Усі завдання",
++    "ca": "← Totes les tasques",
++    "id": "← Semua tugas"
++  },
++  "SUPERVISOR$BUDGET_LAUNCHES": {
++    "en": "Logical worker launches",
++    "ja": "論理ワーカーの起動",
++    "zh-CN": "逻辑工作进程启动次数",
++    "zh-TW": "邏輯工作程序啟動次數",
++    "ko-KR": "논리적 워커 시작",
++    "no": "Logiske arbeideroppstarter",
++    "it": "Avvii logici dei worker",
++    "pt": "Inicializações lógicas de workers",
++    "es": "Lanzamientos lógicos de trabajadores",
++    "ar": "عمليات تشغيل العمّال المنطقية",
++    "fr": "Lancements logiques de workers",
++    "tr": "Mantıksal çalışan başlatmaları",
++    "de": "Logische Worker-Starts",
++    "uk": "Логічні запуски виконавців",
++    "ca": "Llançaments lògics de treballadors",
++    "id": "Peluncuran pekerja logis"
++  },
++  "SUPERVISOR$BUDGET_READ_ONLY": {
++    "en": "Read-only worker runs",
++    "ja": "読み取り専用ワーカーの実行",
++    "zh-CN": "只读工作进程运行次数",
++    "zh-TW": "唯讀工作程序執行次數",
++    "ko-KR": "읽기 전용 워커 실행",
++    "no": "Skrivebeskyttede arbeiderkjøringer",
++    "it": "Esecuzioni dei worker in sola lettura",
++    "pt": "Execuções de workers somente leitura",
++    "es": "Ejecuciones de trabajadores de solo lectura",
++    "ar": "تشغيلات العمّال للقراءة فقط",
++    "fr": "Exécutions de workers en lecture seule",
++    "tr": "Salt okunur çalışan çalıştırmaları",
++    "de": "Schreibgeschützte Worker-Läufe",
++    "uk": "Запуски виконавців лише для читання",
++    "ca": "Execucions de treballadors de només lectura",
++    "id": "Eksekusi pekerja hanya-baca"
++  },
++  "SUPERVISOR$BUDGET_REASONER": {
++    "en": "Reasoner calls",
++    "ja": "Reasoner の呼び出し",
++    "zh-CN": "Reasoner 调用次数",
++    "zh-TW": "Reasoner 呼叫次數",
++    "ko-KR": "Reasoner 호출",
++    "no": "Reasoner-kall",
++    "it": "Chiamate al Reasoner",
++    "pt": "Chamadas ao Reasoner",
++    "es": "Llamadas al Reasoner",
++    "ar": "استدعاءات Reasoner",
++    "fr": "Appels au Reasoner",
++    "tr": "Reasoner çağrıları",
++    "de": "Reasoner-Aufrufe",
++    "uk": "Виклики Reasoner",
++    "ca": "Crides al Reasoner",
++    "id": "Panggilan Reasoner"
++  },
++  "SUPERVISOR$BUDGET_TURNS": {
++    "en": "Worker turns",
++    "ja": "ワーカーのターン",
++    "zh-CN": "工作进程轮次",
++    "zh-TW": "工作程序回合",
++    "ko-KR": "워커 턴",
++    "no": "Arbeiderturer",
++    "it": "Turni dei worker",
++    "pt": "Turnos de workers",
++    "es": "Turnos de trabajadores",
++    "ar": "أدوار العمّال",
++    "fr": "Tours des workers",
++    "tr": "Çalışan turları",
++    "de": "Worker-Runden",
++    "uk": "Ходи виконавців",
++    "ca": "Torns de treballadors",
++    "id": "Giliran pekerja"
++  },
++  "SUPERVISOR$BUDGET_VERIFICATIONS": {
++    "en": "Verification runs",
++    "ja": "検証の実行",
++    "zh-CN": "验证运行次数",
++    "zh-TW": "驗證執行次數",
++    "ko-KR": "검증 실행",
++    "no": "Verifiseringskjøringer",
++    "it": "Esecuzioni di verifica",
++    "pt": "Execuções de verificação",
++    "es": "Ejecuciones de verificación",
++    "ar": "تشغيلات التحقق",
++    "fr": "Exécutions de vérification",
++    "tr": "Doğrulama çalıştırmaları",
++    "de": "Verifizierungsläufe",
++    "uk": "Запуски перевірки",
++    "ca": "Execucions de verificació",
++    "id": "Eksekusi verifikasi"
++  },
++  "SUPERVISOR$BUDGETS": {
++    "en": "Budgets (used / limit)",
++    "ja": "予算（使用 / 上限）",
++    "zh-CN": "预算（已用 / 上限）",
++    "zh-TW": "預算（已用 / 上限）",
++    "ko-KR": "예산(사용 / 한도)",
++    "no": "Budsjetter (brukt / grense)",
++    "it": "Budget (usato / limite)",
++    "pt": "Orçamentos (usado / limite)",
++    "es": "Presupuestos (usado / límite)",
++    "ar": "الميزانيات (المستخدم / الحد)",
++    "fr": "Budgets (utilisé / limite)",
++    "tr": "Bütçeler (kullanılan / sınır)",
++    "de": "Budgets (verbraucht / Limit)",
++    "uk": "Бюджети (використано / ліміт)",
++    "ca": "Pressupostos (usat / límit)",
++    "id": "Anggaran (terpakai / batas)"
++  },
++  "SUPERVISOR$CONSTRAINTS": {
++    "en": "Constraints",
++    "ja": "制約",
++    "zh-CN": "约束条件",
++    "zh-TW": "限制條件",
++    "ko-KR": "제약 조건",
++    "no": "Begrensninger",
++    "it": "Vincoli",
++    "pt": "Restrições",
++    "es": "Restricciones",
++    "ar": "القيود",
++    "fr": "Contraintes",
++    "tr": "Kısıtlamalar",
++    "de": "Einschränkungen",
++    "uk": "Обмеження",
++    "ca": "Restriccions",
++    "id": "Batasan"
++  },
++  "SUPERVISOR$CONVERSATION_ID": {
++    "en": "Conversation {{id}}",
++    "ja": "会話 {{id}}",
++    "zh-CN": "会话 {{id}}",
++    "zh-TW": "對話 {{id}}",
++    "ko-KR": "대화 {{id}}",
++    "no": "Samtale {{id}}",
++    "it": "Conversazione {{id}}",
++    "pt": "Conversa {{id}}",
++    "es": "Conversación {{id}}",
++    "ar": "المحادثة {{id}}",
++    "fr": "Conversation {{id}}",
++    "tr": "Konuşma {{id}}",
++    "de": "Unterhaltung {{id}}",
++    "uk": "Розмова {{id}}",
++    "ca": "Conversa {{id}}",
++    "id": "Percakapan {{id}}"
++  },
++  "SUPERVISOR$CONVERSATION_READ_ONLY": {
++    "en": "Read-only view of the worker conversation. Messages cannot be sent from here.",
++    "ja": "ワーカーの会話の読み取り専用ビューです。ここからメッセージは送信できません。",
++    "zh-CN": "工作进程会话的只读视图。无法从此处发送消息。",
++    "zh-TW": "工作程序對話的唯讀檢視。無法從這裡傳送訊息。",
++    "ko-KR": "워커 대화의 읽기 전용 보기입니다. 여기서는 메시지를 보낼 수 없습니다.",
++    "no": "Skrivebeskyttet visning av arbeidersamtalen. Meldinger kan ikke sendes herfra.",
++    "it": "Vista in sola lettura della conversazione del worker. Da qui non è possibile inviare messaggi.",
++    "pt": "Visualização somente leitura da conversa do worker. Não é possível enviar mensagens daqui.",
++    "es": "Vista de solo lectura de la conversación del trabajador. No se pueden enviar mensajes desde aquí.",
++    "ar": "عرض للقراءة فقط لمحادثة العامل. لا يمكن إرسال رسائل من هنا.",
++    "fr": "Vue en lecture seule de la conversation du worker. Impossible d'envoyer des messages d'ici.",
++    "tr": "Çalışan konuşmasının salt okunur görünümü. Buradan mesaj gönderilemez.",
++    "de": "Schreibgeschützte Ansicht der Worker-Unterhaltung. Von hier aus können keine Nachrichten gesendet werden.",
++    "uk": "Перегляд розмови виконавця лише для читання. Звідси не можна надсилати повідомлення.",
++    "ca": "Vista de només lectura de la conversa del treballador. No es poden enviar missatges des d'aquí.",
++    "id": "Tampilan hanya-baca dari percakapan pekerja. Pesan tidak dapat dikirim dari sini."
++  },
++  "SUPERVISOR$CONVERSATION_UNAVAILABLE": {
++    "en": "This conversation is not available on the Agent Server Canvas is connected to. It may belong to a different Agent Server.",
++    "ja": "この会話は Canvas が接続している Agent Server にありません。別の Agent Server のものかもしれません。",
++    "zh-CN": "Canvas 连接的 Agent Server 上没有此会话，它可能属于其他 Agent Server。",
++    "zh-TW": "Canvas 連線的 Agent Server 上沒有此對話，它可能屬於其他 Agent Server。",
++    "ko-KR": "Canvas가 연결된 Agent Server에서 이 대화를 사용할 수 없습니다. 다른 Agent Server의 대화일 수 있습니다.",
++    "no": "Denne samtalen er ikke tilgjengelig på Agent Server som Canvas er koblet til. Den kan tilhøre en annen Agent Server.",
++    "it": "Questa conversazione non è disponibile sull'Agent Server a cui è connesso Canvas. Potrebbe appartenere a un altro Agent Server.",
++    "pt": "Esta conversa não está disponível no Agent Server ao qual o Canvas está conectado. Ela pode pertencer a outro Agent Server.",
++    "es": "Esta conversación no está disponible en el Agent Server al que está conectado Canvas. Puede pertenecer a otro Agent Server.",
++    "ar": "هذه المحادثة غير متاحة على Agent Server المتصل به Canvas. قد تنتمي إلى Agent Server آخر.",
++    "fr": "Cette conversation n'est pas disponible sur l'Agent Server auquel Canvas est connecté. Elle appartient peut-être à un autre Agent Server.",
++    "tr": "Bu konuşma Canvas'ın bağlı olduğu Agent Server'da mevcut değil. Başka bir Agent Server'a ait olabilir.",
++    "de": "Diese Unterhaltung ist auf dem Agent Server, mit dem Canvas verbunden ist, nicht verfügbar. Sie gehört möglicherweise zu einem anderen Agent Server.",
++    "uk": "Ця розмова недоступна на Agent Server, до якого підключено Canvas. Можливо, вона належить іншому Agent Server.",
++    "ca": "Aquesta conversa no està disponible a l'Agent Server al qual està connectat Canvas. Pot pertànyer a un altre Agent Server.",
++    "id": "Percakapan ini tidak tersedia di Agent Server yang terhubung dengan Canvas. Percakapan ini mungkin milik Agent Server lain."
++  },
++  "SUPERVISOR$COVERS": {
++    "en": "covers {{ids}}",
++    "ja": "対象: {{ids}}",
++    "zh-CN": "覆盖 {{ids}}",
++    "zh-TW": "涵蓋 {{ids}}",
++    "ko-KR": "대상: {{ids}}",
++    "no": "dekker {{ids}}",
++    "it": "copre {{ids}}",
++    "pt": "cobre {{ids}}",
++    "es": "cubre {{ids}}",
++    "ar": "يغطي {{ids}}",
++    "fr": "couvre {{ids}}",
++    "tr": "kapsar: {{ids}}",
++    "de": "deckt {{ids}} ab",
++    "uk": "охоплює {{ids}}",
++    "ca": "cobreix {{ids}}",
++    "id": "mencakup {{ids}}"
++  },
++  "SUPERVISOR$CREATED": {
++    "en": "Created {{when}}",
++    "ja": "作成 {{when}}",
++    "zh-CN": "创建于 {{when}}",
++    "zh-TW": "建立於 {{when}}",
++    "ko-KR": "생성 {{when}}",
++    "no": "Opprettet {{when}}",
++    "it": "Creato {{when}}",
++    "pt": "Criado em {{when}}",
++    "es": "Creado {{when}}",
++    "ar": "أُنشئ {{when}}",
++    "fr": "Créé le {{when}}",
++    "tr": "Oluşturulma {{when}}",
++    "de": "Erstellt {{when}}",
++    "uk": "Створено {{when}}",
++    "ca": "Creat {{when}}",
++    "id": "Dibuat {{when}}"
++  },
++  "SUPERVISOR$CRITERIA": {
++    "en": "Acceptance criteria",
++    "ja": "受け入れ基準",
++    "zh-CN": "验收标准",
++    "zh-TW": "驗收標準",
++    "ko-KR": "인수 기준",
++    "no": "Akseptansekriterier",
++    "it": "Criteri di accettazione",
++    "pt": "Critérios de aceitação",
++    "es": "Criterios de aceptación",
++    "ar": "معايير القبول",
++    "fr": "Critères d'acceptation",
++    "tr": "Kabul kriterleri",
++    "de": "Abnahmekriterien",
++    "uk": "Критерії приймання",
++    "ca": "Criteris d'acceptació",
++    "id": "Kriteria penerimaan"
++  },
++  "SUPERVISOR$DECIDE_IN_CLI": {
++    "en": "Decide in the Agent V CLI:",
++    "ja": "Agent V CLI で判断してください:",
++    "zh-CN": "请在 Agent V CLI 中决定：",
++    "zh-TW": "請在 Agent V CLI 中決定：",
++    "ko-KR": "Agent V CLI에서 결정하세요:",
++    "no": "Avgjør i Agent V-CLI:",
++    "it": "Decidi nella CLI del Agent V:",
++    "pt": "Decida na CLI do Agent V:",
++    "es": "Decide en la CLI del Agent V:",
++    "ar": "اتخذ القرار في واجهة سطر أوامر Agent V:",
++    "fr": "Décidez dans la CLI du Agent V :",
++    "tr": "Agent V CLI'da karar verin:",
++    "de": "Entscheiden Sie in der Agent V-CLI:",
++    "uk": "Ухваліть рішення в CLI Agent V:",
++    "ca": "Decideix a la CLI del Agent V:",
++    "id": "Putuskan di CLI Agent V:"
++  },
++  "SUPERVISOR$EGRESS": {
++    "en": "Allowed hosts",
++    "ja": "許可されたホスト",
++    "zh-CN": "允许的主机",
++    "zh-TW": "允許的主機",
++    "ko-KR": "허용된 호스트",
++    "no": "Tillatte verter",
++    "it": "Host consentiti",
++    "pt": "Hosts permitidos",
++    "es": "Hosts permitidos",
++    "ar": "المضيفات المسموح بها",
++    "fr": "Hôtes autorisés",
++    "tr": "İzin verilen ana makineler",
++    "de": "Erlaubte Hosts",
++    "uk": "Дозволені хости",
++    "ca": "Amfitrions permesos",
++    "id": "Host yang diizinkan"
++  },
++  "SUPERVISOR$FACTS": {
++    "en": "Repository facts ({{count}})",
++    "ja": "リポジトリの事実 ({{count}})",
++    "zh-CN": "仓库事实（{{count}}）",
++    "zh-TW": "儲存庫事實（{{count}}）",
++    "ko-KR": "저장소 사실 ({{count}})",
++    "no": "Fakta om repositoriet ({{count}})",
++    "it": "Fatti del repository ({{count}})",
++    "pt": "Fatos do repositório ({{count}})",
++    "es": "Hechos del repositorio ({{count}})",
++    "ar": "حقائق المستودع ({{count}})",
++    "fr": "Faits du dépôt ({{count}})",
++    "tr": "Depo bilgileri ({{count}})",
++    "de": "Repository-Fakten ({{count}})",
++    "uk": "Факти репозиторію ({{count}})",
++    "ca": "Fets del repositori ({{count}})",
++    "id": "Fakta repositori ({{count}})"
++  },
++  "SUPERVISOR$FORBIDDEN_PATHS": {
++    "en": "Forbidden paths",
++    "ja": "禁止されたパス",
++    "zh-CN": "禁止的路径",
++    "zh-TW": "禁止的路徑",
++    "ko-KR": "금지된 경로",
++    "no": "Forbudte stier",
++    "it": "Percorsi vietati",
++    "pt": "Caminhos proibidos",
++    "es": "Rutas prohibidas",
++    "ar": "المسارات المحظورة",
++    "fr": "Chemins interdits",
++    "tr": "Yasaklı yollar",
++    "de": "Verbotene Pfade",
++    "uk": "Заборонені шляхи",
++    "ca": "Camins prohibits",
++    "id": "Jalur terlarang"
++  },
++  "SUPERVISOR$GROUP_ACTIVE": {
++    "en": "Active",
++    "ja": "進行中",
++    "zh-CN": "进行中",
++    "zh-TW": "進行中",
++    "ko-KR": "진행 중",
++    "no": "Aktive",
++    "it": "Attive",
++    "pt": "Ativas",
++    "es": "Activas",
++    "ar": "نشطة",
++    "fr": "Actives",
++    "tr": "Etkin",
++    "de": "Aktiv",
++    "uk": "Активні",
++    "ca": "Actives",
++    "id": "Aktif"
++  },
++  "SUPERVISOR$GROUP_AWAITING": {
++    "en": "Awaiting a decision",
++    "ja": "判断待ち",
++    "zh-CN": "等待决定",
++    "zh-TW": "等待決定",
++    "ko-KR": "결정 대기 중",
++    "no": "Venter på en avgjørelse",
++    "it": "In attesa di una decisione",
++    "pt": "Aguardando uma decisão",
++    "es": "Pendientes de una decisión",
++    "ar": "بانتظار قرار",
++    "fr": "En attente d'une décision",
++    "tr": "Karar bekleyenler",
++    "de": "Warten auf eine Entscheidung",
++    "uk": "Очікують рішення",
++    "ca": "Pendents d'una decisió",
++    "id": "Menunggu keputusan"
++  },
++  "SUPERVISOR$GROUP_DONE": {
++    "en": "Completed",
++    "ja": "完了",
++    "zh-CN": "已完成",
++    "zh-TW": "已完成",
++    "ko-KR": "완료됨",
++    "no": "Fullført",
++    "it": "Completate",
++    "pt": "Concluídas",
++    "es": "Completadas",
++    "ar": "مكتملة",
++    "fr": "Terminées",
++    "tr": "Tamamlananlar",
++    "de": "Abgeschlossen",
++    "uk": "Завершені",
++    "ca": "Completades",
++    "id": "Selesai"
++  },
++  "SUPERVISOR$GROUP_FAILED": {
++    "en": "Failed, cancelled or handed over",
++    "ja": "失敗・キャンセル・引き渡し",
++    "zh-CN": "失败、已取消或已移交",
++    "zh-TW": "失敗、已取消或已移交",
++    "ko-KR": "실패, 취소 또는 인계됨",
++    "no": "Mislykket, avbrutt eller overlevert",
++    "it": "Non riuscite, annullate o cedute",
++    "pt": "Com falha, canceladas ou entregues",
++    "es": "Fallidas, canceladas o entregadas",
++    "ar": "فاشلة أو ملغاة أو مُسلَّمة",
++    "fr": "Échouées, annulées ou transférées",
++    "tr": "Başarısız, iptal edilmiş veya devredilmiş",
++    "de": "Fehlgeschlagen, abgebrochen oder übergeben",
++    "uk": "Невдалі, скасовані або передані",
++    "ca": "Fallides, cancel·lades o lliurades",
++    "id": "Gagal, dibatalkan, atau diserahkan"
++  },
++  "SUPERVISOR$HEALTH_AGENT_SERVER": {
++    "en": "Agent Server",
++    "ja": "Agent Server",
++    "zh-CN": "Agent Server",
++    "zh-TW": "Agent Server",
++    "ko-KR": "Agent Server",
++    "no": "Agent Server",
++    "it": "Agent Server",
++    "pt": "Agent Server",
++    "es": "Agent Server",
++    "ar": "Agent Server",
++    "fr": "Agent Server",
++    "tr": "Agent Server",
++    "de": "Agent Server",
++    "uk": "Agent Server",
++    "ca": "Agent Server",
++    "id": "Agent Server"
++  },
++  "SUPERVISOR$HEALTH_RUNNING": {
++    "en": "Dashboard API running",
++    "ja": "ダッシュボード API 稼働中",
++    "zh-CN": "仪表板 API 正在运行",
++    "zh-TW": "儀表板 API 執行中",
++    "ko-KR": "대시보드 API 실행 중",
++    "no": "Dashboard-API kjører",
++    "it": "API della dashboard in esecuzione",
++    "pt": "API do painel em execução",
++    "es": "API del panel en ejecución",
++    "ar": "واجهة برمجة لوحة المعلومات قيد التشغيل",
++    "fr": "API du tableau de bord en cours d'exécution",
++    "tr": "Pano API'si çalışıyor",
++    "de": "Dashboard-API läuft",
++    "uk": "API панелі працює",
++    "ca": "API del tauler en execució",
++    "id": "API dasbor berjalan"
++  },
++  "SUPERVISOR$HEALTH_SUPERVISOR": {
++    "en": "Agent V",
++    "ja": "Agent V",
++    "zh-CN": "Agent V",
++    "zh-TW": "Agent V",
++    "ko-KR": "Agent V",
++    "no": "Agent V",
++    "it": "Agent V",
++    "pt": "Agent V",
++    "es": "Agent V",
++    "ar": "Agent V",
++    "fr": "Agent V",
++    "tr": "Agent V",
++    "de": "Agent V",
++    "uk": "Agent V",
++    "ca": "Agent V",
++    "id": "Agent V"
++  },
++  "SUPERVISOR$HIDE_CONVERSATION": {
++    "en": "Hide conversation",
++    "ja": "会話を隠す",
++    "zh-CN": "隐藏会话",
++    "zh-TW": "隱藏對話",
++    "ko-KR": "대화 숨기기",
++    "no": "Skjul samtale",
++    "it": "Nascondi conversazione",
++    "pt": "Ocultar conversa",
++    "es": "Ocultar conversación",
++    "ar": "إخفاء المحادثة",
++    "fr": "Masquer la conversation",
++    "tr": "Konuşmayı gizle",
++    "de": "Unterhaltung ausblenden",
++    "uk": "Сховати розмову",
++    "ca": "Amaga la conversa",
++    "id": "Sembunyikan percakapan"
++  },
++  "SUPERVISOR$INTEGRITY_CORRUPT": {
++    "en": "This task's journal is corrupt and cannot be shown: {{detail}}",
++    "ja": "このタスクのジャーナルは破損しているため表示できません: {{detail}}",
++    "zh-CN": "此任务的日志已损坏，无法显示：{{detail}}",
++    "zh-TW": "此任務的日誌已損毀，無法顯示：{{detail}}",
++    "ko-KR": "이 작업의 저널이 손상되어 표시할 수 없습니다: {{detail}}",
++    "no": "Journalen for denne oppgaven er skadet og kan ikke vises: {{detail}}",
++    "it": "Il registro di questa attività è danneggiato e non può essere mostrato: {{detail}}",
++    "pt": "O diário desta tarefa está corrompido e não pode ser exibido: {{detail}}",
++    "es": "El diario de esta tarea está dañado y no se puede mostrar: {{detail}}",
++    "ar": "سجل هذه المهمة تالف ولا يمكن عرضه: {{detail}}",
++    "fr": "Le journal de cette tâche est corrompu et ne peut pas être affiché : {{detail}}",
++    "tr": "Bu görevin günlüğü bozuk ve gösterilemiyor: {{detail}}",
++    "de": "Das Journal dieser Aufgabe ist beschädigt und kann nicht angezeigt werden: {{detail}}",
++    "uk": "Журнал цього завдання пошкоджено, і його неможливо показати: {{detail}}",
++    "ca": "El diari d'aquesta tasca està malmès i no es pot mostrar: {{detail}}",
++    "id": "Jurnal tugas ini rusak dan tidak dapat ditampilkan: {{detail}}"
++  },
++  "SUPERVISOR$INTEGRITY_TITLE": {
++    "en": "Journal problems",
++    "ja": "ジャーナルの問題",
++    "zh-CN": "日志问题",
++    "zh-TW": "日誌問題",
++    "ko-KR": "저널 문제",
++    "no": "Journalproblemer",
++    "it": "Problemi del registro",
++    "pt": "Problemas no diário",
++    "es": "Problemas del diario",
++    "ar": "مشكلات السجل",
++    "fr": "Problèmes de journal",
++    "tr": "Günlük sorunları",
++    "de": "Journalprobleme",
++    "uk": "Проблеми з журналом",
++    "ca": "Problemes del diari",
++    "id": "Masalah jurnal"
++  },
++  "SUPERVISOR$INTEGRITY_TORN": {
++    "en": "The latest journal record is still being written; it will appear shortly.",
++    "ja": "最新のジャーナル記録はまだ書き込み中です。まもなく表示されます。",
++    "zh-CN": "最新的日志记录仍在写入，稍后将显示。",
++    "zh-TW": "最新的日誌記錄仍在寫入，稍後將會顯示。",
++    "ko-KR": "최신 저널 기록을 아직 쓰는 중입니다. 곧 표시됩니다.",
++    "no": "Den siste journalposten skrives fortsatt; den vises snart.",
++    "it": "L'ultimo record del registro è ancora in scrittura; apparirà a breve.",
++    "pt": "O registro mais recente do diário ainda está sendo gravado; ele aparecerá em breve.",
++    "es": "El último registro del diario aún se está escribiendo; aparecerá en breve.",
++    "ar": "لا يزال آخر سجل في اليومية قيد الكتابة؛ سيظهر قريبًا.",
++    "fr": "Le dernier enregistrement du journal est encore en cours d'écriture ; il apparaîtra bientôt.",
++    "tr": "En son günlük kaydı hâlâ yazılıyor; kısa süre içinde görünecek.",
++    "de": "Der neueste Journaleintrag wird noch geschrieben; er erscheint in Kürze.",
++    "uk": "Останній запис журналу ще записується; він невдовзі з’явиться.",
++    "ca": "L'últim registre del diari encara s'està escrivint; apareixerà aviat.",
++    "id": "Catatan jurnal terbaru masih ditulis; catatan itu akan segera muncul."
++  },
++  "SUPERVISOR$JOURNAL": {
++    "en": "Journal ({{count}} records)",
++    "ja": "ジャーナル（{{count}} 件）",
++    "zh-CN": "日志（{{count}} 条记录）",
++    "zh-TW": "日誌（{{count}} 筆記錄）",
++    "ko-KR": "저널({{count}}개 기록)",
++    "no": "Journal ({{count}} poster)",
++    "it": "Registro ({{count}} record)",
++    "pt": "Diário ({{count}} registros)",
++    "es": "Diario ({{count}} registros)",
++    "ar": "السجل ({{count}} سجلات)",
++    "fr": "Journal ({{count}} enregistrements)",
++    "tr": "Günlük ({{count}} kayıt)",
++    "de": "Journal ({{count}} Einträge)",
++    "uk": "Журнал (записів: {{count}})",
++    "ca": "Diari ({{count}} registres)",
++    "id": "Jurnal ({{count}} catatan)"
++  },
++  "SUPERVISOR$LAST_ACTIVITY": {
++    "en": "Last activity {{when}}",
++    "ja": "最終アクティビティ {{when}}",
++    "zh-CN": "最近活动 {{when}}",
++    "zh-TW": "最近活動 {{when}}",
++    "ko-KR": "마지막 활동 {{when}}",
++    "no": "Siste aktivitet {{when}}",
++    "it": "Ultima attività {{when}}",
++    "pt": "Última atividade {{when}}",
++    "es": "Última actividad {{when}}",
++    "ar": "آخر نشاط {{when}}",
++    "fr": "Dernière activité {{when}}",
++    "tr": "Son etkinlik {{when}}",
++    "de": "Letzte Aktivität {{when}}",
++    "uk": "Остання активність {{when}}",
++    "ca": "Darrera activitat {{when}}",
++    "id": "Aktivitas terakhir {{when}}"
++  },
++  "SUPERVISOR$LIVE": {
++    "en": "Live",
++    "ja": "ライブ",
++    "zh-CN": "实时",
++    "zh-TW": "即時",
++    "ko-KR": "실시간",
++    "no": "Direkte",
++    "it": "In diretta",
++    "pt": "Ao vivo",
++    "es": "En directo",
++    "ar": "مباشر",
++    "fr": "En direct",
++    "tr": "Canlı",
++    "de": "Live",
++    "uk": "Наживо",
++    "ca": "En directe",
++    "id": "Langsung"
++  },
++  "SUPERVISOR$LOAD_ERROR": {
++    "en": "Could not load Agent V data",
++    "ja": "Agent V のデータを読み込めませんでした",
++    "zh-CN": "无法加载 Agent V 数据",
++    "zh-TW": "無法載入 Agent V 資料",
++    "ko-KR": "Agent V 데이터를 불러올 수 없습니다",
++    "no": "Kunne ikke laste inn Agent V-data",
++    "it": "Impossibile caricare i dati del Agent V",
++    "pt": "Não foi possível carregar os dados do Agent V",
++    "es": "No se pudieron cargar los datos del Agent V",
++    "ar": "تعذّر تحميل بيانات Agent V",
++    "fr": "Impossible de charger les données du Agent V",
++    "tr": "Agent V verileri yüklenemedi",
++    "de": "Agent V-Daten konnten nicht geladen werden",
++    "uk": "Не вдалося завантажити дані Agent V",
++    "ca": "No s'han pogut carregar les dades del Agent V",
++    "id": "Tidak dapat memuat data Agent V"
++  },
++  "SUPERVISOR$MEMORY_CITED": {
++    "en": "Memory cited: {{ids}}",
++    "ja": "引用されたメモリ: {{ids}}",
++    "zh-CN": "引用的记忆：{{ids}}",
++    "zh-TW": "引用的記憶：{{ids}}",
++    "ko-KR": "인용된 메모리: {{ids}}",
++    "no": "Sitert minne: {{ids}}",
++    "it": "Memoria citata: {{ids}}",
++    "pt": "Memória citada: {{ids}}",
++    "es": "Memoria citada: {{ids}}",
++    "ar": "الذاكرة المستشهد بها: {{ids}}",
++    "fr": "Mémoire citée : {{ids}}",
++    "tr": "Atıf yapılan bellek: {{ids}}",
++    "de": "Zitierter Speicher: {{ids}}",
++    "uk": "Цитована пам’ять: {{ids}}",
++    "ca": "Memòria citada: {{ids}}",
++    "id": "Memori yang dikutip: {{ids}}"
++  },
++  "SUPERVISOR$NAV_LABEL": {
++    "en": "Agent V",
++    "ja": "Agent V",
++    "zh-CN": "Agent V",
++    "zh-TW": "Agent V",
++    "ko-KR": "Agent V",
++    "no": "Agent V",
++    "it": "Agent V",
++    "pt": "Agent V",
++    "es": "Agent V",
++    "ar": "Agent V",
++    "fr": "Agent V",
++    "tr": "Agent V",
++    "de": "Agent V",
++    "uk": "Agent V",
++    "ca": "Agent V",
++    "id": "Agent V"
++  },
++  "SUPERVISOR$NAV_PROJECTS": {
++    "en": "Projects",
++    "ja": "プロジェクト",
++    "zh-CN": "项目",
++    "zh-TW": "專案",
++    "ko-KR": "프로젝트",
++    "no": "Prosjekter",
++    "it": "Progetti",
++    "pt": "Projetos",
++    "es": "Proyectos",
++    "ar": "المشاريع",
++    "fr": "Projets",
++    "tr": "Projeler",
++    "de": "Projekte",
++    "uk": "Проєкти",
++    "ca": "Projectes",
++    "id": "Proyek"
++  },
++  "SUPERVISOR$NAV_TASKS": {
++    "en": "Tasks",
++    "ja": "タスク",
++    "zh-CN": "任务",
++    "zh-TW": "任務",
++    "ko-KR": "작업",
++    "no": "Oppgaver",
++    "it": "Attività",
++    "pt": "Tarefas",
++    "es": "Tareas",
++    "ar": "المهام",
++    "fr": "Tâches",
++    "tr": "Görevler",
++    "de": "Aufgaben",
++    "uk": "Завдання",
++    "ca": "Tasques",
++    "id": "Tugas"
++  },
++  "SUPERVISOR$NO_PLAN": {
++    "en": "No plan yet.",
++    "ja": "まだ計画はありません。",
++    "zh-CN": "尚无计划。",
++    "zh-TW": "尚無計畫。",
++    "ko-KR": "아직 계획이 없습니다.",
++    "no": "Ingen plan ennå.",
++    "it": "Nessun piano per ora.",
++    "pt": "Ainda não há plano.",
++    "es": "Aún no hay plan.",
++    "ar": "لا توجد خطة بعد.",
++    "fr": "Pas encore de plan.",
++    "tr": "Henüz plan yok.",
++    "de": "Noch kein Plan.",
++    "uk": "Плану ще немає.",
++    "ca": "Encara no hi ha pla.",
++    "id": "Belum ada rencana."
++  },
++  "SUPERVISOR$NO_TASKS": {
++    "en": "No tasks yet. Create one from the CLI: {{command}}",
++    "ja": "まだタスクはありません。CLI から作成してください: {{command}}",
++    "zh-CN": "尚无任务。请通过 CLI 创建：{{command}}",
++    "zh-TW": "尚無任務。請透過 CLI 建立：{{command}}",
++    "ko-KR": "아직 작업이 없습니다. CLI에서 만드세요: {{command}}",
++    "no": "Ingen oppgaver ennå. Opprett en fra CLI: {{command}}",
++    "it": "Nessuna attività per ora. Creane una dalla CLI: {{command}}",
++    "pt": "Ainda não há tarefas. Crie uma pela CLI: {{command}}",
++    "es": "Aún no hay tareas. Crea una desde la CLI: {{command}}",
++    "ar": "لا توجد مهام بعد. أنشئ مهمة من سطر الأوامر: {{command}}",
++    "fr": "Aucune tâche pour l'instant. Créez-en une depuis la CLI : {{command}}",
++    "tr": "Henüz görev yok. CLI'dan oluşturun: {{command}}",
++    "de": "Noch keine Aufgaben. Erstellen Sie eine über die CLI: {{command}}",
++    "uk": "Завдань ще немає. Створіть завдання через CLI: {{command}}",
++    "ca": "Encara no hi ha tasques. Crea'n una des de la CLI: {{command}}",
++    "id": "Belum ada tugas. Buat dari CLI: {{command}}"
++  },
++  "SUPERVISOR$NO_WORKERS": {
++    "en": "No workers allocated yet.",
++    "ja": "まだワーカーは割り当てられていません。",
++    "zh-CN": "尚未分配工作进程。",
++    "zh-TW": "尚未分配工作程序。",
++    "ko-KR": "아직 할당된 워커가 없습니다.",
++    "no": "Ingen arbeidere tildelt ennå.",
++    "it": "Nessun worker assegnato per ora.",
++    "pt": "Nenhum worker alocado ainda.",
++    "es": "Aún no hay trabajadores asignados.",
++    "ar": "لم يُخصَّص أي عامل بعد.",
++    "fr": "Aucun worker alloué pour l'instant.",
++    "tr": "Henüz çalışan atanmadı.",
++    "de": "Noch keine Worker zugewiesen.",
++    "uk": "Виконавців ще не призначено.",
++    "ca": "Encara no s'ha assignat cap treballador.",
++    "id": "Belum ada pekerja yang dialokasikan."
++  },
++  "SUPERVISOR$NONE": {
++    "en": "None",
++    "ja": "なし",
++    "zh-CN": "无",
++    "zh-TW": "無",
++    "ko-KR": "없음",
++    "no": "Ingen",
++    "it": "Nessuno",
++    "pt": "Nenhum",
++    "es": "Ninguno",
++    "ar": "لا شيء",
++    "fr": "Aucun",
++    "tr": "Yok",
++    "de": "Keine",
++    "uk": "Немає",
++    "ca": "Cap",
++    "id": "Tidak ada"
++  },
++  "SUPERVISOR$NOT_MEASURED": {
++    "en": "Not measured",
++    "ja": "未計測",
++    "zh-CN": "未测量",
++    "zh-TW": "未測量",
++    "ko-KR": "측정되지 않음",
++    "no": "Ikke målt",
++    "it": "Non misurato",
++    "pt": "Não medido",
++    "es": "No medido",
++    "ar": "غير مُقاس",
++    "fr": "Non mesuré",
++    "tr": "Ölçülmedi",
++    "de": "Nicht gemessen",
++    "uk": "Не вимірюється",
++    "ca": "No mesurat",
++    "id": "Tidak diukur"
++  },
++  "SUPERVISOR$PLAN_TITLE": {
++    "en": "Plan v{{version}} ({{status}})",
++    "ja": "計画 v{{version}}（{{status}}）",
++    "zh-CN": "计划 v{{version}}（{{status}}）",
++    "zh-TW": "計畫 v{{version}}（{{status}}）",
++    "ko-KR": "계획 v{{version}} ({{status}})",
++    "no": "Plan v{{version}} ({{status}})",
++    "it": "Piano v{{version}} ({{status}})",
++    "pt": "Plano v{{version}} ({{status}})",
++    "es": "Plan v{{version}} ({{status}})",
++    "ar": "الخطة v{{version}} ({{status}})",
++    "fr": "Plan v{{version}} ({{status}})",
++    "tr": "Plan v{{version}} ({{status}})",
++    "de": "Plan v{{version}} ({{status}})",
++    "uk": "План v{{version}} ({{status}})",
++    "ca": "Pla v{{version}} ({{status}})",
++    "id": "Rencana v{{version}} ({{status}})"
++  },
++  "SUPERVISOR$PROJECT_TASKS": {
++    "en": "Tasks ({{count}})",
++    "ja": "タスク ({{count}})",
++    "zh-CN": "任务（{{count}}）",
++    "zh-TW": "任務（{{count}}）",
++    "ko-KR": "작업 ({{count}})",
++    "no": "Oppgaver ({{count}})",
++    "it": "Attività ({{count}})",
++    "pt": "Tarefas ({{count}})",
++    "es": "Tareas ({{count}})",
++    "ar": "المهام ({{count}})",
++    "fr": "Tâches ({{count}})",
++    "tr": "Görevler ({{count}})",
++    "de": "Aufgaben ({{count}})",
++    "uk": "Завдання ({{count}})",
++    "ca": "Tasques ({{count}})",
++    "id": "Tugas ({{count}})"
++  },
++  "SUPERVISOR$PROJECTS_NONE": {
++    "en": "No registered projects. Register one from the CLI: {{command}}",
++    "ja": "登録済みのプロジェクトはありません。CLI から登録してください: {{command}}",
++    "zh-CN": "没有已注册的项目。请通过 CLI 注册：{{command}}",
++    "zh-TW": "沒有已註冊的專案。請透過 CLI 註冊：{{command}}",
++    "ko-KR": "등록된 프로젝트가 없습니다. CLI에서 등록하세요: {{command}}",
++    "no": "Ingen registrerte prosjekter. Registrer et fra CLI: {{command}}",
++    "it": "Nessun progetto registrato. Registrane uno dalla CLI: {{command}}",
++    "pt": "Nenhum projeto registrado. Registre um pela CLI: {{command}}",
++    "es": "No hay proyectos registrados. Registra uno desde la CLI: {{command}}",
++    "ar": "لا توجد مشاريع مسجلة. سجّل مشروعًا من سطر الأوامر: {{command}}",
++    "fr": "Aucun projet enregistré. Enregistrez-en un depuis la CLI : {{command}}",
++    "tr": "Kayıtlı proje yok. CLI'dan kaydedin: {{command}}",
++    "de": "Keine registrierten Projekte. Registrieren Sie eines über die CLI: {{command}}",
++    "uk": "Немає зареєстрованих проєктів. Зареєструйте проєкт через CLI: {{command}}",
++    "ca": "No hi ha projectes registrats. Registra'n un des de la CLI: {{command}}",
++    "id": "Tidak ada proyek terdaftar. Daftarkan dari CLI: {{command}}"
++  },
++  "SUPERVISOR$QUESTIONS": {
++    "en": "Questions",
++    "ja": "質問",
++    "zh-CN": "问题",
++    "zh-TW": "問題",
++    "ko-KR": "질문",
++    "no": "Spørsmål",
++    "it": "Domande",
++    "pt": "Perguntas",
++    "es": "Preguntas",
++    "ar": "الأسئلة",
++    "fr": "Questions",
++    "tr": "Sorular",
++    "de": "Fragen",
++    "uk": "Запитання",
++    "ca": "Preguntes",
++    "id": "Pertanyaan"
++  },
++  "SUPERVISOR$REACHABLE": {
++    "en": "Reachable",
++    "ja": "到達可能",
++    "zh-CN": "可访问",
++    "zh-TW": "可連線",
++    "ko-KR": "연결 가능",
++    "no": "Tilgjengelig",
++    "it": "Raggiungibile",
++    "pt": "Acessível",
++    "es": "Accesible",
++    "ar": "يمكن الوصول إليه",
++    "fr": "Joignable",
++    "tr": "Erişilebilir",
++    "de": "Erreichbar",
++    "uk": "Доступний",
++    "ca": "Accessible",
++    "id": "Dapat dijangkau"
++  },
++  "SUPERVISOR$READ_ONLY": {
++    "en": "Read-only",
++    "ja": "読み取り専用",
++    "zh-CN": "只读",
++    "zh-TW": "唯讀",
++    "ko-KR": "읽기 전용",
++    "no": "Skrivebeskyttet",
++    "it": "Sola lettura",
++    "pt": "Somente leitura",
++    "es": "Solo lectura",
++    "ar": "للقراءة فقط",
++    "fr": "Lecture seule",
++    "tr": "Salt okunur",
++    "de": "Schreibgeschützt",
++    "uk": "Лише читання",
++    "ca": "Només lectura",
++    "id": "Hanya-baca"
++  },
++  "SUPERVISOR$REASONER_DECISIONS": {
++    "en": "Reasoner decisions",
++    "ja": "Reasoner の判断",
++    "zh-CN": "Reasoner 决策",
++    "zh-TW": "Reasoner 決策",
++    "ko-KR": "Reasoner 결정",
++    "no": "Reasoner-beslutninger",
++    "it": "Decisioni del Reasoner",
++    "pt": "Decisões do Reasoner",
++    "es": "Decisiones del Reasoner",
++    "ar": "قرارات Reasoner",
++    "fr": "Décisions du Reasoner",
++    "tr": "Reasoner kararları",
++    "de": "Reasoner-Entscheidungen",
++    "uk": "Рішення Reasoner",
++    "ca": "Decisions del Reasoner",
++    "id": "Keputusan Reasoner"
++  },
++  "SUPERVISOR$REASONER_TOKENS": {
++    "en": "Reasoner tokens (input / output / cache read / cache write)",
++    "ja": "Reasoner トークン（入力 / 出力 / キャッシュ読み取り / キャッシュ書き込み）",
++    "zh-CN": "Reasoner 令牌（输入 / 输出 / 缓存读取 / 缓存写入）",
++    "zh-TW": "Reasoner 權杖（輸入 / 輸出 / 快取讀取 / 快取寫入）",
++    "ko-KR": "Reasoner 토큰(입력 / 출력 / 캐시 읽기 / 캐시 쓰기)",
++    "no": "Reasoner-tokens (inndata / utdata / hurtigbuffer lest / hurtigbuffer skrevet)",
++    "it": "Token del Reasoner (input / output / lettura cache / scrittura cache)",
++    "pt": "Tokens do Reasoner (entrada / saída / leitura de cache / gravação de cache)",
++    "es": "Tokens del Reasoner (entrada / salida / lectura de caché / escritura de caché)",
++    "ar": "رموز Reasoner (الإدخال / الإخراج / قراءة ذاكرة التخزين المؤقت / الكتابة فيها)",
++    "fr": "Jetons du Reasoner (entrée / sortie / lecture du cache / écriture du cache)",
++    "tr": "Reasoner belirteçleri (girdi / çıktı / önbellek okuma / önbellek yazma)",
++    "de": "Reasoner-Tokens (Eingabe / Ausgabe / Cache-Lesen / Cache-Schreiben)",
++    "uk": "Токени Reasoner (вхід / вихід / читання кешу / запис кешу)",
++    "ca": "Tokens del Reasoner (entrada / sortida / lectura de memòria cau / escriptura de memòria cau)",
++    "id": "Token Reasoner (masukan / keluaran / baca cache / tulis cache)"
++  },
++  "SUPERVISOR$RECENT_ACTIVITY": {
++    "en": "Recent activity",
++    "ja": "最近のアクティビティ",
++    "zh-CN": "最近活动",
++    "zh-TW": "最近活動",
++    "ko-KR": "최근 활동",
++    "no": "Nylig aktivitet",
++    "it": "Attività recente",
++    "pt": "Atividade recente",
++    "es": "Actividad reciente",
++    "ar": "النشاط الأخير",
++    "fr": "Activité récente",
++    "tr": "Son etkinlikler",
++    "de": "Letzte Aktivitäten",
++    "uk": "Нещодавня активність",
++    "ca": "Activitat recent",
++    "id": "Aktivitas terbaru"
++  },
++  "SUPERVISOR$REQUIREMENTS": {
++    "en": "Requirements",
++    "ja": "要件",
++    "zh-CN": "需求",
++    "zh-TW": "需求",
++    "ko-KR": "요구 사항",
++    "no": "Krav",
++    "it": "Requisiti",
++    "pt": "Requisitos",
++    "es": "Requisitos",
++    "ar": "المتطلبات",
++    "fr": "Exigences",
++    "tr": "Gereksinimler",
++    "de": "Anforderungen",
++    "uk": "Вимоги",
++    "ca": "Requisits",
++    "id": "Persyaratan"
++  },
++  "SUPERVISOR$RETIRED": {
++    "en": "Retired",
++    "ja": "退役済み",
++    "zh-CN": "已停用",
++    "zh-TW": "已停用",
++    "ko-KR": "폐기됨",
++    "no": "Avviklet",
++    "it": "Ritirato",
++    "pt": "Desativado",
++    "es": "Retirado",
++    "ar": "متقاعد",
++    "fr": "Retiré",
++    "tr": "Devre dışı",
++    "de": "Stillgelegt",
++    "uk": "Виведено з ужитку",
++    "ca": "Retirat",
++    "id": "Dipensiunkan"
++  },
++  "SUPERVISOR$RETRY_OF": {
++    "en": "Retry of {{id}}",
++    "ja": "{{id}} の再試行",
++    "zh-CN": "{{id}} 的重试",
++    "zh-TW": "{{id}} 的重試",
++    "ko-KR": "{{id}}의 재시도",
++    "no": "Nytt forsøk på {{id}}",
++    "it": "Nuovo tentativo di {{id}}",
++    "pt": "Nova tentativa de {{id}}",
++    "es": "Reintento de {{id}}",
++    "ar": "إعادة محاولة لـ {{id}}",
++    "fr": "Nouvelle tentative de {{id}}",
++    "tr": "{{id}} için yeniden deneme",
++    "de": "Wiederholung von {{id}}",
++    "uk": "Повтор {{id}}",
++    "ca": "Reintent de {{id}}",
++    "id": "Percobaan ulang dari {{id}}"
++  },
++  "SUPERVISOR$SHOW_BOOKKEEPING": {
++    "en": "Show bookkeeping records",
++    "ja": "管理用の記録を表示",
++    "zh-CN": "显示记账记录",
++    "zh-TW": "顯示簿記記錄",
++    "ko-KR": "관리용 기록 표시",
++    "no": "Vis bokføringsposter",
++    "it": "Mostra i record di servizio",
++    "pt": "Mostrar registros internos",
++    "es": "Mostrar registros internos",
++    "ar": "إظهار سجلات المحاسبة الداخلية",
++    "fr": "Afficher les enregistrements internes",
++    "tr": "Kayıt tutma kayıtlarını göster",
++    "de": "Interne Buchungseinträge anzeigen",
++    "uk": "Показати службові записи",
++    "ca": "Mostra els registres interns",
++    "id": "Tampilkan catatan pembukuan"
++  },
++  "SUPERVISOR$SHOW_CONVERSATION": {
++    "en": "Show conversation",
++    "ja": "会話を表示",
++    "zh-CN": "显示会话",
++    "zh-TW": "顯示對話",
++    "ko-KR": "대화 보기",
++    "no": "Vis samtale",
++    "it": "Mostra conversazione",
++    "pt": "Mostrar conversa",
++    "es": "Mostrar conversación",
++    "ar": "إظهار المحادثة",
++    "fr": "Afficher la conversation",
++    "tr": "Konuşmayı göster",
++    "de": "Unterhaltung anzeigen",
++    "uk": "Показати розмову",
++    "ca": "Mostra la conversa",
++    "id": "Tampilkan percakapan"
++  },
++  "SUPERVISOR$SUBSCRIPTION": {
++    "en": "Subscription",
++    "ja": "サブスクリプション",
++    "zh-CN": "订阅",
++    "zh-TW": "訂閱",
++    "ko-KR": "구독",
++    "no": "Abonnement",
++    "it": "Abbonamento",
++    "pt": "Assinatura",
++    "es": "Suscripción",
++    "ar": "الاشتراك",
++    "fr": "Abonnement",
++    "tr": "Abonelik",
++    "de": "Abonnement",
++    "uk": "Підписка",
++    "ca": "Subscripció",
++    "id": "Langganan"
++  },
++  "SUPERVISOR$SUBSCRIPTION_NONE": {
++    "en": "No reading recorded yet",
++    "ja": "まだ記録された値はありません",
++    "zh-CN": "尚未记录读数",
++    "zh-TW": "尚未記錄讀數",
++    "ko-KR": "아직 기록된 값이 없습니다",
++    "no": "Ingen avlesning registrert ennå",
++    "it": "Nessuna lettura registrata per ora",
++    "pt": "Nenhuma leitura registrada ainda",
++    "es": "Aún no hay lecturas registradas",
++    "ar": "لم تُسجَّل أي قراءة بعد",
++    "fr": "Aucune mesure enregistrée pour l'instant",
++    "tr": "Henüz kayıtlı ölçüm yok",
++    "de": "Noch kein Messwert erfasst",
++    "uk": "Показників ще не записано",
++    "ca": "Encara no s'ha registrat cap lectura",
++    "id": "Belum ada pembacaan yang tercatat"
++  },
++  "SUPERVISOR$SUBSCRIPTION_VALUE": {
++    "en": "5-hour {{fiveHour}} · 7-day {{sevenDay}} (as of {{at}})",
++    "ja": "5 時間 {{fiveHour}} · 7 日 {{sevenDay}}（{{at}} 時点）",
++    "zh-CN": "5 小时 {{fiveHour}} · 7 天 {{sevenDay}}（截至 {{at}}）",
++    "zh-TW": "5 小時 {{fiveHour}} · 7 天 {{sevenDay}}（截至 {{at}}）",
++    "ko-KR": "5시간 {{fiveHour}} · 7일 {{sevenDay}} ({{at}} 기준)",
++    "no": "5 timer {{fiveHour}} · 7 dager {{sevenDay}} (per {{at}})",
++    "it": "5 ore {{fiveHour}} · 7 giorni {{sevenDay}} (al {{at}})",
++    "pt": "5 horas {{fiveHour}} · 7 dias {{sevenDay}} (em {{at}})",
++    "es": "5 horas {{fiveHour}} · 7 días {{sevenDay}} (a {{at}})",
++    "ar": "5 ساعات {{fiveHour}} · 7 أيام {{sevenDay}} (حتى {{at}})",
++    "fr": "5 heures {{fiveHour}} · 7 jours {{sevenDay}} (au {{at}})",
++    "tr": "5 saat {{fiveHour}} · 7 gün {{sevenDay}} ({{at}} itibarıyla)",
++    "de": "5 Stunden {{fiveHour}} · 7 Tage {{sevenDay}} (Stand {{at}})",
++    "uk": "5 годин {{fiveHour}} · 7 днів {{sevenDay}} (станом на {{at}})",
++    "ca": "5 hores {{fiveHour}} · 7 dies {{sevenDay}} (a {{at}})",
++    "id": "5 jam {{fiveHour}} · 7 hari {{sevenDay}} (per {{at}})"
++  },
++  "SUPERVISOR$SUBTITLE": {
++    "en": "Live, read-only view of Agent V. Decisions are made in the Agent V CLI.",
++    "ja": "Agent V のライブ読み取り専用ビューです。判断は Agent V CLI で行います。",
++    "zh-CN": "Agent V 的实时只读视图。决策在 Agent V CLI 中进行。",
++    "zh-TW": "Agent V 的即時唯讀檢視。決策在 Agent V CLI 中進行。",
++    "ko-KR": "Agent V의 실시간 읽기 전용 보기입니다. 결정은 Agent V CLI에서 합니다.",
++    "no": "Direkte, skrivebeskyttet visning av Agent V. Avgjørelser tas i Agent V-CLI.",
++    "it": "Vista in diretta e in sola lettura del Agent V. Le decisioni si prendono nella CLI del Agent V.",
++    "pt": "Visualização ao vivo e somente leitura do Agent V. As decisões são tomadas na CLI do Agent V.",
++    "es": "Vista en directo y de solo lectura del Agent V. Las decisiones se toman en la CLI del Agent V.",
++    "ar": "عرض مباشر للقراءة فقط لـ Agent V. تُتخذ القرارات في واجهة سطر أوامر Agent V.",
++    "fr": "Vue en direct et en lecture seule du Agent V. Les décisions se prennent dans la CLI du Agent V.",
++    "tr": "Agent V'ın canlı, salt okunur görünümü. Kararlar Agent V CLI'da verilir.",
++    "de": "Live-Ansicht des Agent Vs, schreibgeschützt. Entscheidungen werden in der Agent V-CLI getroffen.",
++    "uk": "Перегляд Agent V наживо, лише для читання. Рішення ухвалюються в CLI Agent V.",
++    "ca": "Vista en directe i de només lectura del Agent V. Les decisions es prenen a la CLI del Agent V.",
++    "id": "Tampilan langsung dan hanya-baca dari Agent V. Keputusan diambil di CLI Agent V."
++  },
++  "SUPERVISOR$TAB_PLAN": {
++    "en": "Plan",
++    "ja": "計画",
++    "zh-CN": "计划",
++    "zh-TW": "計畫",
++    "ko-KR": "계획",
++    "no": "Plan",
++    "it": "Piano",
++    "pt": "Plano",
++    "es": "Plan",
++    "ar": "الخطة",
++    "fr": "Plan",
++    "tr": "Plan",
++    "de": "Plan",
++    "uk": "План",
++    "ca": "Pla",
++    "id": "Rencana"
++  },
++  "SUPERVISOR$TAB_RESOURCES": {
++    "en": "Resources",
++    "ja": "リソース",
++    "zh-CN": "资源",
++    "zh-TW": "資源",
++    "ko-KR": "리소스",
++    "no": "Ressurser",
++    "it": "Risorse",
++    "pt": "Recursos",
++    "es": "Recursos",
++    "ar": "الموارد",
++    "fr": "Ressources",
++    "tr": "Kaynaklar",
++    "de": "Ressourcen",
++    "uk": "Ресурси",
++    "ca": "Recursos",
++    "id": "Sumber daya"
++  },
++  "SUPERVISOR$TAB_TIMELINE": {
++    "en": "Timeline",
++    "ja": "タイムライン",
++    "zh-CN": "时间线",
++    "zh-TW": "時間軸",
++    "ko-KR": "타임라인",
++    "no": "Tidslinje",
++    "it": "Cronologia",
++    "pt": "Linha do tempo",
++    "es": "Cronología",
++    "ar": "المخطط الزمني",
++    "fr": "Chronologie",
++    "tr": "Zaman çizelgesi",
++    "de": "Zeitachse",
++    "uk": "Хронологія",
++    "ca": "Cronologia",
++    "id": "Linimasa"
++  },
++  "SUPERVISOR$TAB_WORKERS": {
++    "en": "Workers",
++    "ja": "ワーカー",
++    "zh-CN": "工作进程",
++    "zh-TW": "工作程序",
++    "ko-KR": "워커",
++    "no": "Arbeidere",
++    "it": "Worker",
++    "pt": "Workers",
++    "es": "Trabajadores",
++    "ar": "العمّال",
++    "fr": "Workers",
++    "tr": "Çalışanlar",
++    "de": "Worker",
++    "uk": "Виконавці",
++    "ca": "Treballadors",
++    "id": "Pekerja"
++  },
++  "SUPERVISOR$TASK_NOT_FOUND": {
++    "en": "Task not found.",
++    "ja": "タスクが見つかりません。",
++    "zh-CN": "未找到任务。",
++    "zh-TW": "找不到任務。",
++    "ko-KR": "작업을 찾을 수 없습니다.",
++    "no": "Fant ikke oppgaven.",
++    "it": "Attività non trovata.",
++    "pt": "Tarefa não encontrada.",
++    "es": "No se encontró la tarea.",
++    "ar": "لم يُعثر على المهمة.",
++    "fr": "Tâche introuvable.",
++    "tr": "Görev bulunamadı.",
++    "de": "Aufgabe nicht gefunden.",
++    "uk": "Завдання не знайдено.",
++    "ca": "No s'ha trobat la tasca.",
++    "id": "Tugas tidak ditemukan."
++  },
++  "SUPERVISOR$TEST_GLOBS": {
++    "en": "Test files",
++    "ja": "テストファイル",
++    "zh-CN": "测试文件",
++    "zh-TW": "測試檔案",
++    "ko-KR": "테스트 파일",
++    "no": "Testfiler",
++    "it": "File di test",
++    "pt": "Arquivos de teste",
++    "es": "Archivos de prueba",
++    "ar": "ملفات الاختبار",
++    "fr": "Fichiers de test",
++    "tr": "Test dosyaları",
++    "de": "Testdateien",
++    "uk": "Тестові файли",
++    "ca": "Fitxers de prova",
++    "id": "Berkas uji"
++  },
++  "SUPERVISOR$TIME": {
++    "en": "Execution time",
++    "ja": "実行時間",
++    "zh-CN": "执行时间",
++    "zh-TW": "執行時間",
++    "ko-KR": "실행 시간",
++    "no": "Kjøretid",
++    "it": "Tempo di esecuzione",
++    "pt": "Tempo de execução",
++    "es": "Tiempo de ejecución",
++    "ar": "وقت التنفيذ",
++    "fr": "Temps d'exécution",
++    "tr": "Yürütme süresi",
++    "de": "Ausführungszeit",
++    "uk": "Час виконання",
++    "ca": "Temps d'execució",
++    "id": "Waktu eksekusi"
++  },
++  "SUPERVISOR$TIME_ACTIVE": {
++    "en": "Active (used / limit)",
++    "ja": "アクティブ（使用 / 上限）",
++    "zh-CN": "活动时间（已用 / 上限）",
++    "zh-TW": "活動時間（已用 / 上限）",
++    "ko-KR": "활성(사용 / 한도)",
++    "no": "Aktiv (brukt / grense)",
++    "it": "Attivo (usato / limite)",
++    "pt": "Ativo (usado / limite)",
++    "es": "Activo (usado / límite)",
++    "ar": "نشط (المستخدم / الحد)",
++    "fr": "Actif (utilisé / limite)",
++    "tr": "Etkin (kullanılan / sınır)",
++    "de": "Aktiv (verbraucht / Limit)",
++    "uk": "Активний (використано / ліміт)",
++    "ca": "Actiu (usat / límit)",
++    "id": "Aktif (terpakai / batas)"
++  },
++  "SUPERVISOR$TIME_OFFLINE": {
++    "en": "Offline",
++    "ja": "オフライン",
++    "zh-CN": "离线",
++    "zh-TW": "離線",
++    "ko-KR": "오프라인",
++    "no": "Frakoblet",
++    "it": "Offline",
++    "pt": "Offline",
++    "es": "Sin conexión",
++    "ar": "غير متصل",
++    "fr": "Hors ligne",
++    "tr": "Çevrimdışı",
++    "de": "Offline",
++    "uk": "Офлайн",
++    "ca": "Fora de línia",
++    "id": "Luring"
++  },
++  "SUPERVISOR$TIME_WAITING": {
++    "en": "Waiting for you",
++    "ja": "あなたを待っている時間",
++    "zh-CN": "等待您的时间",
++    "zh-TW": "等待您的時間",
++    "ko-KR": "대기 시간",
++    "no": "Venter på deg",
++    "it": "In attesa di te",
++    "pt": "Aguardando você",
++    "es": "Esperándote",
++    "ar": "بانتظارك",
++    "fr": "En attente de vous",
++    "tr": "Sizi bekleme",
++    "de": "Wartet auf Sie",
++    "uk": "Очікування на вас",
++    "ca": "Esperant-te",
++    "id": "Menunggu Anda"
++  },
++  "SUPERVISOR$TITLE": {
++    "en": "Agent V",
++    "ja": "Agent V",
++    "zh-CN": "Agent V",
++    "zh-TW": "Agent V",
++    "ko-KR": "Agent V",
++    "no": "Agent V",
++    "it": "Agent V",
++    "pt": "Agent V",
++    "es": "Agent V",
++    "ar": "Agent V",
++    "fr": "Agent V",
++    "tr": "Agent V",
++    "de": "Agent V",
++    "uk": "Agent V",
++    "ca": "Agent V",
++    "id": "Agent V"
++  },
++  "SUPERVISOR$TOKENS": {
++    "en": "Token usage",
++    "ja": "トークン使用量",
++    "zh-CN": "令牌用量",
++    "zh-TW": "權杖用量",
++    "ko-KR": "토큰 사용량",
++    "no": "Tokenbruk",
++    "it": "Utilizzo dei token",
++    "pt": "Uso de tokens",
++    "es": "Uso de tokens",
++    "ar": "استخدام الرموز",
++    "fr": "Utilisation des jetons",
++    "tr": "Belirteç kullanımı",
++    "de": "Token-Nutzung",
++    "uk": "Використання токенів",
++    "ca": "Ús de tokens",
++    "id": "Penggunaan token"
++  },
++  "SUPERVISOR$UNANSWERED": {
++    "en": "Not answered yet",
++    "ja": "まだ回答されていません",
++    "zh-CN": "尚未回答",
++    "zh-TW": "尚未回答",
++    "ko-KR": "아직 답변하지 않음",
++    "no": "Ikke besvart ennå",
++    "it": "Non ancora risposto",
++    "pt": "Ainda não respondida",
++    "es": "Aún sin responder",
++    "ar": "لم تتم الإجابة بعد",
++    "fr": "Pas encore de réponse",
++    "tr": "Henüz yanıtlanmadı",
++    "de": "Noch nicht beantwortet",
++    "uk": "Ще без відповіді",
++    "ca": "Encara sense resposta",
++    "id": "Belum dijawab"
++  },
++  "SUPERVISOR$UNAVAILABLE_BODY": {
++    "en": "The read-only Agent V dashboard API is not running on this backend. Start Canvas with the command below. The Agent V CLI works independently of the dashboard.",
++    "ja": "このバックエンドでは読み取り専用の Agent V ダッシュボード API が動作していません。以下のコマンドで Canvas を起動してください。Agent V CLI はダッシュボードとは独立して動作します。",
++    "zh-CN": "此后端未运行只读的 Agent V 仪表板 API。请使用下面的命令启动 Canvas。Agent V CLI 独立于仪表板运行。",
++    "zh-TW": "此後端未執行唯讀的 Agent V 儀表板 API。請使用下方的指令啟動 Canvas。Agent V CLI 獨立於儀表板運作。",
++    "ko-KR": "이 백엔드에서 읽기 전용 Agent V 대시보드 API가 실행되고 있지 않습니다. 아래 명령으로 Canvas를 시작하세요. Agent V CLI는 대시보드와 독립적으로 작동합니다.",
++    "no": "Det skrivebeskyttede Agent V-dashbord-API-et kjører ikke på denne serveren. Start Canvas med kommandoen nedenfor. Agent V-CLI fungerer uavhengig av dashbordet.",
++    "it": "L'API in sola lettura della dashboard del Agent V non è in esecuzione su questo backend. Avvia Canvas con il comando seguente. La CLI del Agent V funziona indipendentemente dalla dashboard.",
++    "pt": "A API somente leitura do painel do Agent V não está em execução neste backend. Inicie o Canvas com o comando abaixo. A CLI do Agent V funciona independentemente do painel.",
++    "es": "La API de solo lectura del panel del Agent V no se está ejecutando en este backend. Inicia Canvas con el comando siguiente. La CLI del Agent V funciona de forma independiente del panel.",
++    "ar": "واجهة برمجة لوحة معلومات Agent V للقراءة فقط لا تعمل على هذه الخلفية. شغّل Canvas بالأمر أدناه. تعمل واجهة سطر أوامر Agent V بشكل مستقل عن لوحة المعلومات.",
++    "fr": "L'API en lecture seule du tableau de bord du Agent V ne s'exécute pas sur ce backend. Démarrez Canvas avec la commande ci-dessous. La CLI du Agent V fonctionne indépendamment du tableau de bord.",
++    "tr": "Salt okunur Agent V pano API'si bu arka uçta çalışmıyor. Canvas'ı aşağıdaki komutla başlatın. Agent V CLI panodan bağımsız çalışır.",
++    "de": "Die schreibgeschützte Agent V-Dashboard-API läuft auf diesem Backend nicht. Starten Sie Canvas mit dem folgenden Befehl. Die Agent V-CLI funktioniert unabhängig vom Dashboard.",
++    "uk": "API панелі Agent V лише для читання не запущено на цьому бекенді. Запустіть Canvas командою нижче. CLI Agent V працює незалежно від панелі.",
++    "ca": "L'API de només lectura del tauler del Agent V no s'està executant en aquest backend. Inicia Canvas amb l'ordre següent. La CLI del Agent V funciona de manera independent del tauler.",
++    "id": "API dasbor Agent V hanya-baca tidak berjalan di backend ini. Mulai Canvas dengan perintah di bawah. CLI Agent V berfungsi secara terpisah dari dasbor."
++  },
++  "SUPERVISOR$UNAVAILABLE_TITLE": {
++    "en": "Agent V dashboard is not running",
++    "ja": "Agent V ダッシュボードは動作していません",
++    "zh-CN": "Agent V 仪表板未运行",
++    "zh-TW": "Agent V 儀表板未執行",
++    "ko-KR": "Agent V 대시보드가 실행되고 있지 않습니다",
++    "no": "Agent V-dashbordet kjører ikke",
++    "it": "La dashboard del Agent V non è in esecuzione",
++    "pt": "O painel do Agent V não está em execução",
++    "es": "El panel del Agent V no se está ejecutando",
++    "ar": "لوحة معلومات Agent V لا تعمل",
++    "fr": "Le tableau de bord du Agent V ne s'exécute pas",
++    "tr": "Agent V panosu çalışmıyor",
++    "de": "Das Agent V-Dashboard läuft nicht",
++    "uk": "Панель Agent V не запущено",
++    "ca": "El tauler del Agent V no s'està executant",
++    "id": "Dasbor Agent V tidak berjalan"
++  },
++  "SUPERVISOR$UNREACHABLE": {
++    "en": "Unreachable",
++    "ja": "到達不可",
++    "zh-CN": "无法访问",
++    "zh-TW": "無法連線",
++    "ko-KR": "연결할 수 없음",
++    "no": "Utilgjengelig",
++    "it": "Non raggiungibile",
++    "pt": "Inacessível",
++    "es": "Inaccesible",
++    "ar": "يتعذّر الوصول إليه",
++    "fr": "Injoignable",
++    "tr": "Erişilemiyor",
++    "de": "Nicht erreichbar",
++    "uk": "Недоступний",
++    "ca": "Inaccessible",
++    "id": "Tidak dapat dijangkau"
++  },
++  "SUPERVISOR$VERIFY_COMMANDS": {
++    "en": "Verification commands",
++    "ja": "検証コマンド",
++    "zh-CN": "验证命令",
++    "zh-TW": "驗證指令",
++    "ko-KR": "검증 명령",
++    "no": "Verifiseringskommandoer",
++    "it": "Comandi di verifica",
++    "pt": "Comandos de verificação",
++    "es": "Comandos de verificación",
++    "ar": "أوامر التحقق",
++    "fr": "Commandes de vérification",
++    "tr": "Doğrulama komutları",
++    "de": "Verifizierungsbefehle",
++    "uk": "Команди перевірки",
++    "ca": "Ordres de verificació",
++    "id": "Perintah verifikasi"
++  },
++  "SUPERVISOR$WORKER_TOKENS": {
++    "en": "Worker tokens",
++    "ja": "ワーカーのトークン",
++    "zh-CN": "工作进程令牌",
++    "zh-TW": "工作程序權杖",
++    "ko-KR": "워커 토큰",
++    "no": "Arbeidertokens",
++    "it": "Token dei worker",
++    "pt": "Tokens dos workers",
++    "es": "Tokens de los trabajadores",
++    "ar": "رموز العمّال",
++    "fr": "Jetons des workers",
++    "tr": "Çalışan belirteçleri",
++    "de": "Worker-Tokens",
++    "uk": "Токени виконавців",
++    "ca": "Tokens dels treballadors",
++    "id": "Token pekerja"
+   }
+ }
+diff --git a/src/mocks/handlers.ts b/src/mocks/handlers.ts
+index 8c0b84f87..63124ac98 100644
+--- a/src/mocks/handlers.ts
++++ b/src/mocks/handlers.ts
+@@ -30,8 +30,10 @@ import {
+ } from "./canvas-extensions-handlers";
+ 
+ import { PROJECTS_HANDLERS, resetMockProjects } from "./projects-handlers";
++import { SUPERVISOR_HANDLERS } from "./supervisor-handlers";
+ 
+ export const handlers = [
++  ...SUPERVISOR_HANDLERS,
+   ...FILE_SERVICE_HANDLERS,
+   ...SECRETS_HANDLERS,
+   ...AGENT_PROFILES_HANDLERS,
+diff --git a/src/mocks/supervisor-handlers.ts b/src/mocks/supervisor-handlers.ts
+new file mode 100644
+index 000000000..2433303b1
+--- /dev/null
++++ b/src/mocks/supervisor-handlers.ts
+@@ -0,0 +1,63 @@
++import { http, HttpResponse } from "msw";
++import {
++  SUPERVISOR_DEMO_DETAIL,
++  SUPERVISOR_DEMO_HEALTH,
++  SUPERVISOR_DEMO_JOURNAL,
++  SUPERVISOR_DEMO_PROJECTS,
++  SUPERVISOR_DEMO_TASKS,
++} from "#/fixtures/supervisor/supervisor-fixtures";
++
++/**
++ * By default the local Supervisor dashboard API is "not running" (it is an
++ * opt-in local service), so nothing outside the Supervisor pages changes.
++ */
++export const SUPERVISOR_HANDLERS = [
++  http.get("*/api/supervisor/*", () =>
++    HttpResponse.json(
++      { error: { code: "NOT_FOUND", message: "not running" } },
++      { status: 404 },
++    ),
++  ),
++];
++
++/** A running, read-only Supervisor with demo data (use with `server.use`). */
++export const SUPERVISOR_DEMO_HANDLERS = [
++  http.get("*/api/supervisor/health", () =>
++    HttpResponse.json(SUPERVISOR_DEMO_HEALTH),
++  ),
++  http.get("*/api/supervisor/changes", () =>
++    HttpResponse.json({
++      tasks: SUPERVISOR_DEMO_TASKS.map((t) => ({
++        id: t.id,
++        size: t.lastSeq * 100,
++        mtimeMs: 0,
++      })),
++      serverTime: "2026-11-25T09:10:00.000Z",
++    }),
++  ),
++  http.get("*/api/supervisor/tasks", () =>
++    HttpResponse.json({ tasks: SUPERVISOR_DEMO_TASKS }),
++  ),
++  http.get("*/api/supervisor/projects", () =>
++    HttpResponse.json({ projects: SUPERVISOR_DEMO_PROJECTS }),
++  ),
++  http.get("*/api/supervisor/tasks/:taskId/journal", ({ request }) => {
++    const after = Number(
++      new URL(request.url).searchParams.get("afterSeq") ?? 0,
++    );
++    return HttpResponse.json({
++      entries: SUPERVISOR_DEMO_JOURNAL.filter((e) => e.seq > after),
++      lastSeq: SUPERVISOR_DEMO_JOURNAL.at(-1)!.seq,
++      hasMore: false,
++      integrity: { status: "ok" },
++    });
++  }),
++  http.get("*/api/supervisor/tasks/:taskId", ({ params }) =>
++    params.taskId === SUPERVISOR_DEMO_DETAIL.summary.id
++      ? HttpResponse.json(SUPERVISOR_DEMO_DETAIL)
++      : HttpResponse.json(
++          { error: { code: "NOT_FOUND", message: "unknown task" } },
++          { status: 404 },
++        ),
++  ),
++];
+diff --git a/src/routes.ts b/src/routes.ts
+index d9588f493..73307d23c 100644
+--- a/src/routes.ts
++++ b/src/routes.ts
+@@ -23,6 +23,9 @@ export default [
+     route("mcp", "routes/mcp.tsx"),
+     route("projects", "routes/projects.tsx"),
+     route("projects/:projectId", "routes/project.tsx"),
++    route("supervisor", "routes/supervisor.tsx"),
++    route("supervisor/projects", "routes/supervisor-projects.tsx"),
++    route("supervisor/tasks/:taskId", "routes/supervisor-task.tsx"),
+     route("settings", "routes/settings.tsx", [
+       index("routes/settings-index.tsx"),
+       route("llm", "routes/llm-settings.tsx"),
+diff --git a/src/routes/supervisor-projects.tsx b/src/routes/supervisor-projects.tsx
+new file mode 100644
+index 000000000..68a523b1a
+--- /dev/null
++++ b/src/routes/supervisor-projects.tsx
+@@ -0,0 +1,6 @@
++import { SupervisorProjectsPage } from "#/components/features/supervisor/supervisor-page";
++
++/** Read-only Supervisor dashboard: registered projects. */
++export default function SupervisorProjectsRoute() {
++  return <SupervisorProjectsPage />;
++}
+diff --git a/src/routes/supervisor-task.tsx b/src/routes/supervisor-task.tsx
+new file mode 100644
+index 000000000..7b2536bbd
+--- /dev/null
++++ b/src/routes/supervisor-task.tsx
+@@ -0,0 +1,8 @@
++import { useParams } from "react-router";
++import { SupervisorTaskPage } from "#/components/features/supervisor/supervisor-page";
++
++/** Read-only Supervisor dashboard: one task, followed live. */
++export default function SupervisorTaskRoute() {
++  const { taskId } = useParams();
++  return <SupervisorTaskPage taskId={taskId} />;
++}
+diff --git a/src/routes/supervisor.tsx b/src/routes/supervisor.tsx
+new file mode 100644
+index 000000000..5dc91009f
+--- /dev/null
++++ b/src/routes/supervisor.tsx
+@@ -0,0 +1,6 @@
++import { SupervisorOverviewPage } from "#/components/features/supervisor/supervisor-page";
++
++/** Read-only Supervisor dashboard: tasks, decisions awaiting you, health. */
++export default function SupervisorRoute() {
++  return <SupervisorOverviewPage />;
++}

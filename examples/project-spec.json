@@ -1,0 +1,125 @@
+{
+ "version": 1,
+ "id": "notes",
+ "title": "Notes service",
+ "description": "A small notes HTTP service",
+ "language": "java",
+ "requirements": [
+  {
+   "id": "PR1",
+   "text": "Notes (id, title, body) are stored in memory and found by id."
+  },
+  {
+   "id": "PR2",
+   "text": "POST /api/notes creates a note (201); GET /api/notes/{id} returns it, or 404 when it does not exist."
+  },
+  {
+   "id": "PR3",
+   "text": "GET /api/notes lists all notes in id order."
+  }
+ ],
+ "constraints": [
+  {
+   "id": "AC-1",
+   "text": "Layered: web controllers call the domain repository; the domain never depends on web."
+  },
+  {
+   "id": "AC-2",
+   "text": "No new dependencies beyond spring-boot-starter-web and spring-boot-starter-test."
+  }
+ ],
+ "nodes": [
+  {
+   "id": "N1",
+   "title": "Domain",
+   "description": "Add the Note record and an in-memory NoteRepository with unit tests.",
+   "requirements": [
+    "PR1"
+   ],
+   "dependsOn": [],
+   "paths": [
+    "src/main/java/com/example/notes/domain/**",
+    "src/test/java/com/example/notes/domain/**"
+   ]
+  },
+  {
+   "id": "N2",
+   "title": "Create and read",
+   "description": "Add NotesController with POST /api/notes and GET /api/notes/{id}.",
+   "requirements": [
+    "PR2"
+   ],
+   "dependsOn": [
+    "N1"
+   ],
+   "paths": [
+    "src/main/java/com/example/notes/web/**",
+    "src/test/java/com/example/notes/web/**"
+   ]
+  },
+  {
+   "id": "N3",
+   "title": "List",
+   "description": "Add GET /api/notes listing all notes.",
+   "requirements": [
+    "PR3"
+   ],
+   "dependsOn": [
+    "N2"
+   ],
+   "paths": [
+    "src/main/java/com/example/notes/web/**",
+    "src/test/java/com/example/notes/web/**"
+   ]
+  }
+ ],
+ "acceptance": {
+  "suites": [
+   {
+    "id": "S-PR2",
+    "requirements": [
+     "PR2"
+    ],
+    "files": {
+     "src/test/java/com/example/notes/web/CreateReadAcceptanceTest.java": "package com.example.notes.web;\n\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;\n\nimport org.junit.jupiter.api.Test;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;\nimport org.springframework.boot.test.context.SpringBootTest;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.MockMvc;\n\n@SpringBootTest\n@AutoConfigureMockMvc\nclass CreateReadAcceptanceTest {\n    @Autowired\n    private MockMvc mvc;\n\n    @Test\n    void check() throws Exception {\n        mvc.perform(get(\"/api/notes/999\")).andExpect(status().isNotFound());\n    }\n}\n"
+    }
+   },
+   {
+    "id": "S-PR3",
+    "requirements": [
+     "PR3"
+    ],
+    "files": {
+     "src/test/java/com/example/notes/web/ListAcceptanceTest.java": "package com.example.notes.web;\n\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;\n\nimport org.junit.jupiter.api.Test;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;\nimport org.springframework.boot.test.context.SpringBootTest;\nimport org.springframework.http.MediaType;\nimport org.springframework.test.web.servlet.MockMvc;\n\n@SpringBootTest\n@AutoConfigureMockMvc\nclass ListAcceptanceTest {\n    @Autowired\n    private MockMvc mvc;\n\n    @Test\n    void check() throws Exception {\n        mvc.perform(post(\"/api/notes\").contentType(MediaType.APPLICATION_JSON).content(\"{\\\"title\\\":\\\"a\\\",\\\"body\\\":\\\"b\\\"}\")).andExpect(status().isCreated());\n        mvc.perform(get(\"/api/notes\")).andExpect(status().isOk()).andExpect(jsonPath(\"$[0].title\").value(\"a\"));\n    }\n}\n"
+    }
+   }
+  ],
+  "verify": [
+   {
+    "id": "acceptance",
+    "argv": [
+     "mvn",
+     "-q",
+     "-B",
+     "-o",
+     "test"
+    ],
+    "timeoutMs": 600000,
+    "reportsDir": "target/surefire-reports",
+    "env": {
+     "JAVA_HOME": "/path/to/jdk-17"
+    }
+   }
+  ]
+ },
+ "repository": {
+  "projectId": "notes-repo",
+  "integrationBranch": "supervisor/integration/notes"
+ },
+ "skeleton": {
+  "pom.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.4.0</version><relativePath/></parent>\n  <groupId>demo</groupId><artifactId>notes</artifactId><version>1.0</version>\n  <properties><java.version>17</java.version></properties>\n  <dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency></dependencies>\n</project>\n",
+  ".gitignore": "target/\n",
+  "src/main/resources/application.properties": "spring.main.banner-mode=off\n",
+  "src/main/java/com/example/notes/NotesApplication.java": "package com.example.notes;\n\nimport org.springframework.boot.SpringApplication;\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n\n@SpringBootApplication\npublic class NotesApplication {\n    public static void main(String[] args) {\n        SpringApplication.run(NotesApplication.class, args);\n    }\n}\n"
+ }
+}

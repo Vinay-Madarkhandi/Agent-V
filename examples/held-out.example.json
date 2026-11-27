@@ -1,0 +1,4 @@
+{
+  "roots": ["/Users/YOU/private-evaluation/judge-set"],
+  "bases": [{ "path": "/Users/YOU/private-evaluation", "workingRepositories": ["task-repository"] }]
+}

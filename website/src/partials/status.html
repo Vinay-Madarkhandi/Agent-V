@@ -1,0 +1,38 @@
+<section class="section" id="status" aria-labelledby="status-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>16</b> Status and roadmap</p>
+      <h2 id="status-title">Where V1 stands, and what it does not do</h2>
+      <p class="lede">Three kinds of claim are kept apart: what is implemented, what has been validated with scripted components, and what has been demonstrated with live models.</p>
+    </div>
+    <ul class="status-list reveal">
+      <li><span class="tag tag--pass">implemented</span><span>V1 architectural implementation complete</span></li>
+      <li><span class="tag tag--pass">tests</span><span>Original private V1 regression baseline 412/412 tests passing</span></li>
+      <li><span class="tag tag--accent">scripted</span><span>Whole-project orchestration validated with replay workers (scripted, zero model quota)</span></li>
+      <li><span class="tag tag--accent">scripted</span><span>Experimental learning mechanisms validated with scripted learners</span></li>
+      <li><span class="tag tag--warn">limited</span><span>Limited earlier live task execution</span></li>
+      <li><span class="tag tag--warn">pending</span><span>Integrated V1 live evaluation pending</span></li>
+      <li><span class="tag tag--fail">deferred</span><span>Live Trial 1 deferred, not passed</span></li>
+      <li><span class="tag tag--accent">integration</span><span>Claude Code integration validated with the real Claude Code CLI without a model call; blocked sandbox writes not yet exercised in a live session</span></li>
+      <li><span class="tag tag--fail">not shown</span><span>Genuine autonomous learning improvement not yet demonstrated</span></li>
+      <li><span class="tag tag--neutral">platform</span><span>macOS-only runtime</span></li>
+      <li><span class="tag tag--neutral">roadmap</span><span>Linux/container support is a future compatibility enhancement</span></li>
+    </ul>
+
+    <div class="reveal limits" id="limitations">
+      <h3>Current limitations</h3>
+      <p class="muted">Boundaries of V1 by design, not results.</p>
+      <ul class="lines">
+        <li><strong>One platform.</strong> The runtime needs macOS: worker isolation is Seatbelt and task locks use BSD kernel locks. Elsewhere Agent V refuses to run workers rather than run them unconfined.</li>
+        <li><strong>One worker engine and one ecosystem first.</strong> Workers use Claude Code; projects, verification adapters and test analysis are Java/Maven first.</li>
+        <li><strong>Your account, your quota.</strong> Every live command uses model quota on your own account. The zero-quota demo uses scripted models instead.</li>
+        <li><strong>Sequential projects.</strong> Project nodes run one at a time, and integration happens only in a new, disposable repository, never in an existing one. Whole-project orchestration is CLI-only in V1.</li>
+        <li><strong>Lexical retrieval.</strong> Memory retrieval is explainable but misses paraphrases. Embeddings are deferred until live misses are observed.</li>
+        <li><strong>Learning is opt-in.</strong> Learning runs only in a separate data directory configured as a disposable evaluation environment, never in the one you use for real work.</li>
+        <li><strong>One workflow for every request.</strong> Each engineering request, small changes included, takes the full managed workflow: questions, plan approval, isolated execution, verification, review and acceptance. There is no adaptive lightweight path yet.</li>
+        <li><strong>Decisions in the terminal.</strong> Protected decisions are made in the CLI by default, which costs a context switch on purpose.</li>
+        <li><strong>A Mac that stays awake.</strong> Closing the lid on battery suspends runs; state is journaled, so running the command again continues safely.</li>
+      </ul>
+    </div>
+  </div>
+</section>

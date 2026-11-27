@@ -1,0 +1,51 @@
+<section class="section" id="engineering" aria-labelledby="eng-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>07</b> Context, harness and loop engineering</p>
+      <h2 id="eng-title">What the model sees, where it runs, and what bounds it</h2>
+      <p class="lede">A capable model is not enough. Three pieces of engineering around it decide whether its work can be trusted: the context it is given for each decision, the harness that contains the worker, and the loop that turns proposals into checked actions.</p>
+    </div>
+
+    <ol class="pipeline reveal" aria-label="One turn of the supervisory loop">
+      <li><h4>Assemble context</h4><p>A pack for this decision only, mandatory content first.</p></li>
+      <li><h4>Ask for one action</h4><p>The Reasoner returns exactly one schema-validated action.</p></li>
+      <li class="is-gate"><h4>Validate with policy</h4><p>Deterministic: allowed, or refused with a reason.</p></li>
+      <li><h4>Execute, journaled</h4><p>The intent is written before the external effect.</p></li>
+      <li><h4>Observe the result</h4><p>Results, refusals and failures become the next context.</p></li>
+    </ol>
+
+    <div class="cols-3 reveal eng-cols">
+      <div class="dim">
+        <h3>Context engineering</h3>
+        <p class="asks">What does this decision need to see?</p>
+        <ul>
+          <li><strong>Purpose-specific packs</strong> for planning, implementation, verification, completion or recovery.</li>
+          <li><strong>Mandatory, never truncated:</strong> the task and requirements, approved criteria and decisions, open findings, binding memory and policies, the last policy refusal. If they would exceed the hard limit, the Reasoner is not called and the task escalates.</li>
+          <li><strong>Optional, in priority order:</strong> verified repository facts, the last worker message labelled as a claim, evidence, review results, knowledge and precedents.</li>
+          <li><strong>Untrusted text is fenced</strong> so it cannot impersonate instructions, and every pack is logged with its sections and sizes.</li>
+        </ul>
+      </div>
+      <div class="dim">
+        <h3>Harness engineering</h3>
+        <p class="asks">Where can a stochastic worker act?</p>
+        <ul>
+          <li><strong>A Seatbelt jail per worker:</strong> default-deny reads under your home folder, writes only to the workspace, no network except the proxy.</li>
+          <li><strong>One launcher</strong> is the only process the Agent Server starts: it verifies the pinned adapter, applies the jail and tracks process trees.</li>
+          <li><strong>An egress proxy</strong>, deny by default, with every decision logged.</li>
+          <li><strong>Host-execution surfaces</strong> such as Git hooks or CI configuration block delivery or need explicit acknowledgement.</li>
+          <li><strong>Provenance</strong> for every run: source digest, Agent Server version, models observed. "Unknown" is never assumed.</li>
+        </ul>
+      </div>
+      <div class="dim">
+        <h3>Loop engineering</h3>
+        <p class="asks">What keeps the loop honest and bounded?</p>
+        <ul>
+          <li><strong>The model proposes, policy decides.</strong> A refusal is an observation, not an error.</li>
+          <li><strong>Write-ahead dispatch</strong> with a nonce per instruction; an outcome that cannot be established becomes UNCERTAIN and waits for you.</li>
+          <li><strong>Durable budgets</strong> for Reasoner calls, worker turns, verification runs and time, derived from the journal so a restart cannot reset them.</li>
+          <li><strong>Structured gate rejections</strong> such as <code>TESTS_NOT_EXECUTED</code> say exactly what is missing; a repeated identical rejection escalates instead of looping.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>

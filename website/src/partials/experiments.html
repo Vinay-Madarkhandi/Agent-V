@@ -1,0 +1,154 @@
+<section class="section" id="learning-to-learn" aria-labelledby="ltl-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>10</b> Learning how to learn</p>
+      <h2 id="ltl-title">Can a model organize its own improvement?</h2>
+      <p class="lede">Self-organized experimental learning (<code>src/experiment/</code>) gives a jailed learner a general engineering objective and a few controlled primitives, and no prescribed procedure. It writes its own challenges, runs controlled experiments through a trusted broker and revises candidate skill files. An independent, held-out judge decides whether any of it helped.</p>
+    </div>
+
+    <div class="callout callout--status reveal">
+      <p><strong>Status, stated plainly.</strong> The mechanisms are implemented and validated with scripted learners. Our live learning experiments have not been run yet, so there is no result to report. Model weights remain frozen throughout: this is context optimization, not training.</p>
+    </div>
+
+    <div class="arch-layout arch-layout--loop" data-loop style="margin-top:28px">
+      <figure class="figure-card">
+        <div class="figure-tools js-only">
+          <button type="button" class="icon-btn motion-only" data-motion-toggle aria-pressed="false" aria-label="Pause animation" title="Pause or play the animation">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><g class="i-pause" fill="currentColor"><rect x="2.5" y="2" width="3" height="10" rx="1"/><rect x="8.5" y="2" width="3" height="10" rx="1"/></g><path class="i-play" d="M3 2l9 5-9 5z" fill="currentColor" style="display:none"/></svg>
+          </button>
+        </div>
+        <div class="diagram-scroll">
+          <svg class="dg" viewBox="0 0 760 460" role="group" aria-labelledby="ltl-svg-title ltl-svg-desc" data-loop-svg>
+            <title id="ltl-svg-title">The self-organized learning loop</title>
+            <desc id="ltl-svg-desc">A general objective is given to a jailed learner. The learner writes challenges, which the trusted broker validates mechanically. The broker runs controlled experiments with and without the candidate skills, and returns observed evidence. The learner revises its candidate skills, and the loop repeats. Separately, a frozen bundle goes to a held-out judge, which compares no learning, prescribed learning and self-organized learning.</desc>
+            <defs>
+              <marker id="l-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+              <pattern id="l-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="dg-hatch" x1="0" y1="0" x2="0" y2="8"/></pattern>
+            </defs>
+            <rect class="dg-zone--jail" x="28" y="80" width="548" height="158" rx="12"/>
+            <text class="dg-zone-label dg-zone-label--jail" x="40" y="100">Learner jail</text>
+            <rect class="dg-zone" x="28" y="288" width="548" height="162" rx="12"/>
+            <text class="dg-zone-label" x="300" y="304" text-anchor="middle">Broker · trusted, outside the jail</text>
+            <rect class="dg-zone--held" fill="url(#l-hatch)" x="588" y="276" width="168" height="174" rx="12"/>
+            <text class="dg-zone-label" x="600" y="292">Held out</text>
+            <text class="t-sm" x="300" y="258" text-anchor="middle">no prescribed procedure</text>
+            <text class="t-sm" x="300" y="276" text-anchor="middle">model weights stay frozen</text>
+
+            <g class="dg-edges">
+              <path class="dg-edge" data-from="objective" data-to="learner" d="M300,60 V88" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="learner" data-to="challenges" d="M225,128 C170,134 125,148 118,166" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="challenges" data-to="validation" d="M115,224 V304" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="validation" data-to="experiments" d="M118,362 C125,395 175,411 221,411" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="experiments" data-to="evidence" d="M375,411 C425,411 475,395 482,366" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="evidence" data-to="skills" d="M485,308 V228" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="skills" data-to="learner" d="M440,170 C430,138 405,120 379,119" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="skills" data-to="bundle" d="M560,197 H596" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="bundle" data-to="judge" d="M672,224 V296" marker-end="url(#l-arrow)"/>
+              <path class="dg-edge" data-from="judge" data-to="arms" d="M672,354 V380" marker-end="url(#l-arrow)"/>
+            </g>
+            <g class="dg-elabels">
+              <text class="t-xs" data-from="challenges" data-to="validation" x="123" y="268">validate</text>
+              <text class="t-xs" data-from="evidence" data-to="skills" x="493" y="268">results</text>
+              <text class="t-xs" data-from="validation" data-to="experiments" x="150" y="430">run</text>
+            </g>
+            <g data-nodes>
+          <g data-node="objective" aria-label="General objective">
+            <rect class="dg-focus" x="221" y="6" width="158" height="58" rx="11"/>
+            <rect class="dg-box" x="225" y="10" width="150" height="50" rx="8"/>
+            <text x="300" y="32" text-anchor="middle" class="t-strong">General objective</text>
+            <text x="300" y="49" text-anchor="middle" class="t-xs">no curriculum</text>
+          </g>
+          <g data-node="learner" aria-label="Learner">
+            <rect class="dg-focus" x="221" y="88" width="158" height="62" rx="11"/>
+            <rect class="dg-box dg-box--model" x="225" y="92" width="150" height="54" rx="8"/>
+            <text x="300" y="116" text-anchor="middle" class="t-strong">Learner</text>
+            <text x="300" y="133" text-anchor="middle" class="t-xs">jailed Claude Code</text>
+          </g>
+          <g data-node="challenges" aria-label="Challenges">
+            <rect class="dg-focus" x="36" y="166" width="158" height="62" rx="11"/>
+            <rect class="dg-box dg-box--model" x="40" y="170" width="150" height="54" rx="8"/>
+            <text x="115" y="194" text-anchor="middle" class="t-strong">Challenges</text>
+            <text x="115" y="211" text-anchor="middle" class="t-xs">self-generated</text>
+          </g>
+          <g data-node="skills" aria-label="Candidate skills">
+            <rect class="dg-focus" x="406" y="166" width="158" height="62" rx="11"/>
+            <rect class="dg-box dg-box--model" x="410" y="170" width="150" height="54" rx="8"/>
+            <text x="485" y="194" text-anchor="middle" class="t-strong">Candidate skills</text>
+            <text x="485" y="211" text-anchor="middle" class="t-xs">versioned Markdown</text>
+          </g>
+          <g data-node="validation" aria-label="Validation">
+            <rect class="dg-focus" x="36" y="304" width="158" height="62" rx="11"/>
+            <rect class="dg-box" x="40" y="308" width="150" height="54" rx="8"/>
+            <text x="115" y="332" text-anchor="middle" class="t-strong">Validation</text>
+            <text x="115" y="349" text-anchor="middle" class="t-xs">mechanical</text>
+          </g>
+          <g data-node="evidence" aria-label="Observed evidence">
+            <rect class="dg-focus" x="406" y="304" width="158" height="62" rx="11"/>
+            <rect class="dg-box" x="410" y="308" width="150" height="54" rx="8"/>
+            <text x="485" y="332" text-anchor="middle" class="t-strong">Observed evidence</text>
+            <text x="485" y="349" text-anchor="middle" class="t-xs">objective results</text>
+          </g>
+          <g data-node="experiments" aria-label="Experiments">
+            <rect class="dg-focus" x="221" y="380" width="158" height="62" rx="11"/>
+            <rect class="dg-box" x="225" y="384" width="150" height="54" rx="8"/>
+            <text x="300" y="408" text-anchor="middle" class="t-strong">Experiments</text>
+            <text x="300" y="425" text-anchor="middle" class="t-xs">with vs without skills</text>
+          </g>
+          <g data-node="bundle" aria-label="Frozen bundle">
+            <rect class="dg-focus" x="596" y="166" width="153" height="62" rx="11"/>
+            <rect class="dg-box" x="600" y="170" width="145" height="54" rx="8"/>
+            <text x="672.5" y="194" text-anchor="middle" class="t-strong">Frozen bundle</text>
+            <text x="672.5" y="211" text-anchor="middle" class="t-xs">by content digest</text>
+          </g>
+          <g data-node="judge" aria-label="Held-out judge">
+            <rect class="dg-focus" x="596" y="296" width="153" height="62" rx="11"/>
+            <rect class="dg-box" x="600" y="300" width="145" height="54" rx="8"/>
+            <text x="672.5" y="324" text-anchor="middle" class="t-strong">Held-out judge</text>
+            <text x="672.5" y="341" text-anchor="middle" class="t-xs">after learning ends</text>
+          </g>
+          <g data-node="arms" aria-label="A0 · A1 · A2">
+            <rect class="dg-focus" x="596" y="380" width="153" height="62" rx="11"/>
+            <rect class="dg-box" x="600" y="384" width="145" height="54" rx="8"/>
+            <text x="672.5" y="408" text-anchor="middle" class="t-strong">A0 · A1 · A2</text>
+            <text x="672.5" y="425" text-anchor="middle" class="t-xs">three-way comparison</text>
+          </g>
+            </g>
+            <g data-packets></g>
+          </svg>
+        </div>
+        <p class="scroll-hint">Scroll sideways to see the whole diagram.</p>
+        <figcaption>Select a step to see what it does. The learner jail can write only its own workspace; the broker is trusted and outside it. The learner never names a command, budget, home, model or repository outside its workspace; it only writes request files.</figcaption>
+      </figure>
+
+      <div class="comp-list" data-loop-details aria-live="polite">
+        <article class="detail-panel" data-detail="objective"><h3>General engineering objective</h3><p>The broker writes the workspace README: the objective, the primitives and the layout. It contains no capability hints, no curriculum and no description of the judge.</p></article>
+        <article class="detail-panel" data-detail="learner"><h3>Experimental learner (jailed)</h3><p>A Claude Code session in a Seatbelt jail that can write only its own workspace. It decides what to practise and how to revise its skills; nothing prescribes the procedure. Agent V's source is readable but not writable; the broker root, Agent V data directories, configuration, secrets and held-out roots are unreadable.</p></article>
+        <article class="detail-panel" data-detail="challenges"><h3>Self-generated challenges</h3><p>Synthetic engineering challenges written by the learner: a base Java/Maven repository, task text, its own reference solution, hidden oracle tests and optional planted mutants (<code>src/experiment/challenge.ts</code>). They are untrusted code throughout, executed only in the jail with a command the broker fixes. A synthetic example ships in <code>examples/challenge-clamp/</code>.</p></article>
+        <article class="detail-panel" data-detail="validation"><h3>Mechanical validation</h3><p>Before a challenge counts: the base must fail its hidden oracle, the learner's reference must pass, and every planted mutant must be caught by the oracle. The broker then keeps an immutable copy by digest, so a challenge cannot change mid-run.</p></article>
+        <article class="detail-panel" data-detail="experiments"><h3>Controlled experiments</h3><p><code>run --skills current|none|&lt;sha&gt;</code>: one ordinary Agent V task on the challenge, in a fresh disposable home, with or without a skill bundle. A mechanical stand-in approves plans only, inside those homes, and is recorded as the harness, never as the engineer. Budgets belong to the broker.</p></article>
+        <article class="detail-panel" data-detail="evidence"><h3>Observed evidence</h3><p>Objective results only: oracle pass or fail on the delivered candidate, how many planted mutants the supervised task's own tests kill, whether those tests are valid on the reference, resources used, and a redacted report.</p></article>
+        <article class="detail-panel" data-detail="skills"><h3>Revised candidate skills</h3><p><code>skills/*.md</code>: Markdown only, size-capped. <code>snapshot</code> records a content-addressed version. Skills are text in context: they cannot alter the gate, verification or policy, and they never become memory without the engineer's <code>learn accept</code>.</p></article>
+        <article class="detail-panel" data-detail="bundle"><h3>Frozen bundle</h3><p>A specific content-addressed version chosen for evaluation. A frozen comparator file pins per-task budgets, the prescribed arm's practice set, the reflection prompt and the judge by digest; the CLI refuses to run if anything has drifted.</p></article>
+        <article class="detail-panel" data-detail="judge"><h3>Independent held-out judge</h3><p>Runs only after learning sessions end, in its own root. Its tasks have hidden oracles and curated mutants and are tagged near, far or regression. It is unreadable to any learner or worker, and its results go to the engineer, never to a learner workspace.</p></article>
+        <article class="detail-panel" data-detail="arms"><h3>Three-way comparison</h3><p><strong>A0</strong> no learned artifacts; <strong>A1</strong> prescribed learning, a fixed practice set with a fixed reflect-and-revise step per round; <strong>A2</strong> self-organized learning. The arms share models, per-task budgets, the experiment budget and the judge. The report covers correctness on near and far tasks, regression, mutants killed, human intervention, resources and model comparability.</p></article>
+      </div>
+    </div>
+
+    <div class="split reveal" style="margin-top:48px">
+      <div class="prose">
+        <h3>The research behind it</h3>
+        <p>This mechanism was informed by Shobhita Sundaram, Cansu Sancaktar and Phillip Isola, <a href="https://arxiv.org/abs/2611.23219" rel="noopener noreferrer"><cite>Do LLM Agents Still Need to Be Told How to Self-Improve?</cite></a> (arXiv:2611.23219).</p>
+        <p>In their study, a frozen model was given the primitives Read, Write, Bash and Gameplay and a fixed budget, and no prescribed learning procedure. It improved another instance of itself on held-out games only by editing text artifacts. Newer model generations improved; older ones showed little or no improvement. Successful teachers A/B-tested their artifacts and chose tasks of intermediate difficulty, and awareness of the evaluation setting encouraged overfitting.</p>
+      </div>
+      <div class="prose">
+        <h3>What it does and does not tell us</h3>
+        <ul>
+          <li>The paper studied games. It does not establish effectiveness for software engineering, and neither do we.</li>
+          <li>Our hypothesis is that a capable model, given controlled primitives and an independent judge, can organize its own improvement of context artifacts for engineering work. It is untested with live models.</li>
+          <li>Model weights stay frozen. What changes is text in the model's context: candidate skill files.</li>
+          <li>Improvement on self-generated challenges is not evidence. Only the independent judge is.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>

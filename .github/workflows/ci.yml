@@ -1,0 +1,32 @@
+# Deterministic checks only: no model credentials, no secrets, no network services beyond package registries.
+# The integration suite (SUPERVISOR_IT=1) needs a local Agent Server, Maven and a warmed cache; run it locally
+# (docs/DEVELOPMENT.md). macOS is required: the worker sandbox and its tests use Seatbelt.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.16.0
+      - name: Install (lockfile, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Unit tests (deterministic; no model, no Agent Server)
+        run: npx vitest run
+      - name: Website build
+        run: npm --prefix website ci --no-audit --no-fund && npm --prefix website run build

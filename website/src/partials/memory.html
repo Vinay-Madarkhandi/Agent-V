@@ -1,0 +1,167 @@
+<section class="section" id="memory" aria-labelledby="mem-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>06</b> Four memory systems</p>
+      <h2 id="mem-title">Separate on purpose</h2>
+      <p class="lede">Each memory system has its own store, writer, authority and lifetime, so history is never mistaken for a rule and a model's claim never becomes knowledge on its own.</p>
+    </div>
+
+    <div class="split split--diagram" data-mem>
+      <figure class="figure-card">
+        <div class="figure-tools js-only">
+          <button type="button" class="icon-btn motion-only" data-motion-toggle aria-pressed="false" aria-label="Pause animation" title="Pause or play the animation">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><g class="i-pause" fill="currentColor"><rect x="2.5" y="2" width="3" height="10" rx="1"/><rect x="8.5" y="2" width="3" height="10" rx="1"/></g><path class="i-play" d="M3 2l9 5-9 5z" fill="currentColor" style="display:none"/></svg>
+          </button>
+        </div>
+        <svg class="dg" viewBox="0 0 720 410" role="img" aria-labelledby="mem-svg-title mem-svg-desc" data-mem-svg>
+          <title id="mem-svg-title">How the four memory systems feed a decision</title>
+          <desc id="mem-svg-desc">Semantic memory (repository facts and knowledge records), episodic memory (verified episodes) and procedural memory (engineer-approved rules, defaults and policies) feed the context pack in working memory, together with the task state. Task journals feed verified episodes after an inspected delivery and, when learning is enabled, candidate lessons. Candidates reach the rules only when the engineer accepts them, and never feed the context pack as binding content.</desc>
+          <defs>
+            <marker id="m-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="m-deny" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="var(--fail)" stroke-width="2"/></marker>
+          </defs>
+
+          <g class="mem-group" data-mem-group="semantic">
+            <rect class="dg-zone" x="10" y="10" width="320" height="104" rx="10"/>
+            <text class="dg-zone-label" x="22" y="30">Semantic · what it knows</text>
+            <rect class="dg-box" x="24" y="40" width="130" height="60" rx="8"/>
+            <text x="89" y="66" text-anchor="middle" class="t-strong">Repo facts</text><text x="89" y="83" text-anchor="middle" class="t-xs">git at baseline</text>
+            <rect class="dg-box" x="186" y="40" width="130" height="60" rx="8"/>
+            <text x="251" y="66" text-anchor="middle" class="t-strong">Knowledge</text><text x="251" y="83" text-anchor="middle" class="t-xs">verified · inferred</text>
+            <path class="dg-edge" data-mem-edge d="M330,62 C400,62 410,196 458,198" marker-end="url(#m-arrow)"/>
+            <text class="t-xs" x="338" y="54">facts · knowledge</text>
+          </g>
+
+          <g class="mem-group" data-mem-group="episodic">
+            <rect class="dg-zone" x="10" y="130" width="320" height="104" rx="10"/>
+            <text class="dg-zone-label" x="22" y="150">Episodic · what it experienced</text>
+            <rect class="dg-box" x="24" y="160" width="130" height="60" rx="8"/>
+            <text x="89" y="186" text-anchor="middle" class="t-strong">Task journals</text><text x="89" y="203" text-anchor="middle" class="t-xs">append-only, CRC</text>
+            <rect class="dg-box" x="186" y="160" width="130" height="60" rx="8"/>
+            <text x="251" y="186" text-anchor="middle" class="t-strong">Episodes</text><text x="251" y="203" text-anchor="middle" class="t-xs">delivered work only</text>
+            <path class="dg-edge" data-mem-edge d="M154,190 H184" marker-end="url(#m-arrow)"/>
+            <path class="dg-edge" data-mem-edge d="M330,190 C390,190 410,210 458,212" marker-end="url(#m-arrow)"/>
+            <text class="t-xs" x="338" y="182">precedents</text>
+            <path class="dg-edge dg-edge--dash" data-mem-edge d="M89,220 V278" marker-end="url(#m-arrow)"/>
+            <text class="t-xs" x="97" y="246">extraction, opt-in</text>
+          </g>
+
+          <g class="mem-group" data-mem-group="procedural">
+            <rect class="dg-zone" x="10" y="256" width="320" height="114" rx="10"/>
+            <text class="dg-zone-label" x="186" y="274">Procedural · how it works</text>
+            <rect class="dg-box dg-box--model" x="24" y="282" width="130" height="60" rx="8"/>
+            <text x="89" y="308" text-anchor="middle" class="t-strong">Candidates</text><text x="89" y="325" text-anchor="middle" class="t-xs">never binding</text>
+            <rect class="dg-box" x="186" y="282" width="130" height="60" rx="8"/>
+            <text x="251" y="308" text-anchor="middle" class="t-strong">Rules · policies</text><text x="251" y="325" text-anchor="middle" class="t-xs">engineer-approved</text>
+            <path class="dg-edge dg-edge--accent" data-mem-edge d="M154,312 H184" marker-end="url(#m-arrow)"/>
+            <text class="t-xs t-accent" x="170" y="362" text-anchor="middle">engineer accepts</text>
+            <path class="dg-edge" data-mem-edge d="M330,312 C400,312 410,228 458,226" marker-end="url(#m-arrow)"/>
+            <text class="t-xs" x="338" y="304">binding</text>
+            <path class="dg-edge dg-edge--deny" d="M89,342 V392 H400 C430,392 452,320 466,250" marker-end="url(#m-deny)"/>
+            <text class="t-xs" x="250" y="386" text-anchor="middle">never enters as binding</text>
+          </g>
+
+          <g class="mem-group" data-mem-group="working">
+            <rect class="dg-zone" x="440" y="10" width="270" height="330" rx="10"/>
+            <text class="dg-zone-label" x="452" y="30">Working · what is relevant now</text>
+            <rect class="dg-box" x="460" y="50" width="230" height="60" rx="8"/>
+            <text x="575" y="76" text-anchor="middle" class="t-strong">Task state</text><text x="575" y="93" text-anchor="middle" class="t-xs">reduced from the task journal</text>
+            <path class="dg-edge" data-mem-edge d="M575,110 V176" marker-end="url(#m-arrow)"/>
+            <rect class="dg-box dg-box--core" x="460" y="180" width="230" height="64" rx="8"/>
+            <text x="575" y="207" text-anchor="middle" class="t-strong">Context pack</text><text x="575" y="225" text-anchor="middle" class="t-xs">what this decision needs</text>
+            <path class="dg-edge" data-mem-edge d="M575,244 V296" marker-end="url(#m-arrow)"/>
+            <text x="575" y="318" text-anchor="middle" class="t-strong">Reasoner</text>
+          </g>
+          <g data-packets></g>
+        </svg>
+        <figcaption>Arrows into the context pack are the only way memory reaches the Reasoner. The red path is the rule that matters most: a candidate never enters as binding content.</figcaption>
+      </figure>
+
+      <div data-tabs data-tabs-label="Memory system" data-mem-tabs>
+        <article class="mem-card" data-panel data-label="Semantic" data-key="semantic">
+          <h3>Semantic</h3>
+          <p class="q">What it knows.</p>
+          <ul>
+            <li><strong>Where:</strong> verified repository facts per task, bound to the baseline's digest (<code>grounding/repo-facts.ts</code>), and knowledge records such as domain, lesson and architecture (<code>memory.ts</code>).</li>
+            <li><strong>Written by:</strong> deterministic fact discovery, the engineer, and learning candidates the engineer accepts.</li>
+            <li><strong>Authority:</strong> verified or inferred knowledge informs a decision. It never binds one.</li>
+          </ul>
+        </article>
+        <article class="mem-card" data-panel data-label="Episodic" data-key="episodic">
+          <h3>Episodic</h3>
+          <p class="q">What it experienced.</p>
+          <ul>
+            <li><strong>Where:</strong> task journals, complete, CRC-checked and append-only (<code>journal.ts</code>), and episodes, verified summaries of delivered work (<code>memory/consolidation.ts</code>).</li>
+            <li><strong>Written by:</strong> the Master Supervisor, for every event. An episode only after an inspected delivery.</li>
+            <li><strong>Authority:</strong> episodes are precedents, shown in compact form, never rules. If a project later refuses the artifact, the episode is invalidated.</li>
+          </ul>
+        </article>
+        <article class="mem-card" data-panel data-label="Procedural" data-key="procedural">
+          <h3>Procedural</h3>
+          <p class="q">How it works.</p>
+          <ul>
+            <li><strong>Where:</strong> records of kind procedure, convention, policy, correction, preference and decision. In experiment homes only, candidate skill bundles.</li>
+            <li><strong>Written by:</strong> the engineer, accepted learning candidates, and experiments (candidates only).</li>
+            <li><strong>Authority:</strong> engineer-approved rules and defaults bind. A plan must cite each one it applies or justify each one it does not, and the engineer sees both when approving.</li>
+          </ul>
+        </article>
+        <article class="mem-card" data-panel data-label="Working" data-key="working">
+          <h3>Working</h3>
+          <p class="q">What is relevant now.</p>
+          <ul>
+            <li><strong>Where:</strong> the task's reduced state (<code>state.ts</code>), task-scoped records, and the context pack for the current decision (<code>context/assembler.ts</code>).</li>
+            <li><strong>Written by:</strong> the Master Supervisor: the journal reducer and the context assembler.</li>
+            <li><strong>Authority:</strong> rebuilt for every decision. Mandatory content is never truncated to fit.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+
+    <div class="reveal" data-lifecycle style="margin-top:56px">
+      <h3>From experience to knowledge</h3>
+      <p class="prose muted">The path a lesson takes before it can shape a later task. The engineer's decision is the only gate that turns a candidate into binding knowledge.</p>
+      <div class="controls js-only">
+        <button type="button" class="btn motion-only" data-lifecycle-play>Play the lifecycle</button>
+        <span class="hint" data-lifecycle-status aria-live="polite"></span>
+      </div>
+      <ol class="pipeline" data-lifecycle-steps>
+        <li><h4>Experience</h4><p>A task journal records what happened and who decided what.</p></li>
+        <li><h4>Candidate lesson</h4><p>Extracted with evidence, provenance, scope and uncertainty. Binds nothing.</p></li>
+        <li class="is-gate"><h4>Engineer acceptance</h4><p><code>learn accept</code> with a reason, or <code>learn reject</code>, which is final.</p></li>
+        <li><h4>Validated knowledge or procedure</h4><p>An active record. It binds only if it is an engineer-authority default or rule.</p></li>
+        <li><h4>Later working context</h4><p>Retrieved into another task's context pack, where its usage is recorded as an association.</p></li>
+      </ol>
+    </div>
+
+    <div class="cols-2 reveal" style="margin-top:48px">
+      <div>
+        <h3>Scope: where a record is visible</h3>
+        <p class="muted">From most general to most specific. Nothing is ever widened automatically; widening is an explicit engineer action.</p>
+        <ol class="scope-ladder">
+          <li><code>user</code><span>Personal: preferences and principles that follow the engineer.</span></li>
+          <li><code>profession:&lt;id&gt;</code><span>Profession: reusable engineering knowledge, for example for Java back-end work.</span></li>
+          <li><code>org:&lt;id&gt;</code><span>Organization: visible only to that organization's projects.</span></li>
+          <li><code>project:&lt;id&gt;</code><span>Project: knowledge that stays in its project.</span></li>
+          <li><code>task:&lt;id&gt;</code><span>Task: working records for one task.</span></li>
+        </ol>
+      </div>
+      <div>
+        <h3>Authority: what may bind</h3>
+        <div class="table-scroll">
+          <table class="authority">
+            <thead><tr><th scope="col">Authority</th><th scope="col">Effect</th></tr></thead>
+            <tbody>
+              <tr><td><code>user-stated</code>, <code>user-confirmed</code></td><td><span class="tag tag--accent">can bind</span> as a default or rule, within its declared applicability</td></tr>
+              <tr><td><code>verified</code>, <code>inferred</code></td><td><span class="tag tag--neutral">informs</span> knowledge or precedent, never a rule</td></tr>
+              <tr><td><code>agent-claimed</code></td><td><span class="tag tag--warn">candidate</span> only, until the engineer confirms it</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout">
+          <h4>Cross-project sharing is denied by default</h4>
+          <p>Reusable, profession-scope knowledge is only ever proposed, and only when every contributing project is explicitly authorized, the sources are engineer-authored or verified, the same lesson appears in two or more projects, and the text names nothing project-specific. Accepting it requires an explicit applicability condition.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

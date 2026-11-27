@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# agent-v: the Agent V command. Runtime commands (setup, start, stop, restart, status, logs, open, doctor, autostart,
+# uninstall) are handled by src/runtime/main.ts; every other command is an engine command (src/cli.ts), unchanged.
+set -euo pipefail
+SELF="$(/bin/realpath "${BASH_SOURCE[0]}")"
+REPO="$(cd "$(dirname "$SELF")/.." && pwd)"
+
+# The data location: AGENT_V_HOME (or the legacy SUPERVISOR_HOME), else the one recorded by setup, else ~/.agent-v.
+if [ -z "${AGENT_V_HOME:-}" ] && [ -z "${SUPERVISOR_HOME:-}" ]; then
+  POINTER="${XDG_CONFIG_HOME:-$HOME/.config}/agent-v/home"
+  if [ -f "$POINTER" ]; then AGENT_V_HOME="$(head -n 1 "$POINTER")"; export AGENT_V_HOME; fi
+fi
+HOME_DIR="${AGENT_V_HOME:-${SUPERVISOR_HOME:-$HOME/.agent-v}}"
+
+# The Node.js recorded by setup (pinned version), else the one on PATH.
+NODE=""
+if [ -f "$HOME_DIR/runtime.json" ]; then
+  NODE="$(sed -n 's/^  "node": "\(.*\)",$/\1/p' "$HOME_DIR/runtime.json" | head -n 1)"
+fi
+[ -x "$NODE" ] || NODE="$(command -v node || true)"
+[ -n "$NODE" ] || { echo "agent-v: Node.js $(sed -n 's/^  "node": "\(.*\)",$/\1/p' "$REPO/pins.json") is required (see README)" >&2; exit 1; }
+
+runtime() { exec "$NODE" --no-warnings "$REPO/src/runtime/main.ts" "$@"; }
+engine() { exec "$NODE" --no-warnings "$REPO/src/cli.ts" "$@"; }
+
+case "${1:-}" in
+  ""|-h|--help|setup|start|stop|restart|logs|open|doctor|autostart|uninstall) runtime "$@" ;;
+  help) if [ "${2:-}" = "engine" ]; then engine help; else runtime help; fi ;;
+  claude)
+    # The real Claude Code CLI, exec'd directly (native terminal behaviour), with Agent V connected for this session.
+    shift
+    SESSION="$("$NODE" --no-warnings "$REPO/src/runtime/main.ts" claude-session)" || exit 1
+    SETTINGS="$(printf '%s\n' "$SESSION" | sed -n 1p)"; MCP="$(printf '%s\n' "$SESSION" | sed -n 2p)"; PLUGIN="$(printf '%s\n' "$SESSION" | sed -n 3p)"
+    export AGENT_V_HOME="$HOME_DIR" AGENT_V_OUTER_SESSION=1
+    exec "${AGENT_V_CLAUDE:-claude}" --settings "$SETTINGS" --mcp-config "$MCP" --plugin-dir "$PLUGIN" "$@" ;;
+  status) if [ $# -le 1 ]; then runtime status; else engine "$@"; fi ;;
+  *) engine "$@" ;;
+esac

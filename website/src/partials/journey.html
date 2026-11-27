@@ -1,0 +1,144 @@
+<section class="section" id="journey" aria-labelledby="journey-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>03</b> Engineering journey</p>
+      <h2 id="journey-title">How the design got here</h2>
+      <p class="lede">The system was built in stages during 2026. Each stage made one decision, rejected some alternatives and left a lesson. The lessons below are the ones that changed the design.</p>
+    </div>
+
+    <div class="tl-layout" data-timeline>
+      <ol class="timeline">
+        <li class="tl-entry" data-panel data-label="Initial automation objective">
+          <p class="tl-meta">Stage 01 of 13</p>
+          <h3>Initial automation objective</h3>
+          <p>The starting point was practical: let coding agents carry more of the work without an engineer watching every step.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Automate the engineering management loop around the agent (context, checking, verification, memory, deciding when work is done) rather than the code generation itself.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>A faster, more capable single agent.</li><li>A fully autonomous pipeline with no human gate.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>Producing changes was not the bottleneck. Supervising them was. The target became the management loop, with the engineer kept in the decisions.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Investigating existing agent systems">
+          <p class="tl-meta">Stage 02 of 13</p>
+          <h3>Investigating existing open-source agent systems</h3>
+          <p>Existing open-source agent systems were examined as possible foundations.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Use the OpenHands Agent Server as the worker host (conversations, a REST API, ACP-based agents) and build the supervision layer above it.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Building a worker host from scratch.</li><li>Relying on an agent system's own autonomy for planning, verification and completion.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>Agents alone were insufficient. They could produce changes, but nothing around them held requirements, evidence or decisions durably, so the supervision had to be a separate, deterministic layer.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Master Supervisor architecture">
+          <p class="tl-meta">Stage 03 of 13</p>
+          <h3>Master Supervisor architecture</h3>
+          <p>The core split of responsibilities: the model proposes, code decides.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>A Reasoner (<code>claude -p</code> with no tools, no settings, no session) returns exactly one schema-validated action per call. A deterministic policy decides whether it may run; a deterministic completion gate decides whether work is done.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Letting the model drive tools directly in an open-ended loop.</li><li>A hierarchy of agents negotiating among themselves.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>One action at a time, validated by code, makes every step explainable and refusable. A refusal is not an error: it becomes an observation the Reasoner sees on its next call.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Memory and context engineering">
+          <p class="tl-meta">Stage 04 of 13</p>
+          <h3>Memory and context engineering</h3>
+          <p>What the Reasoner sees decides what it can get right.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Purpose-specific context packs with mandatory sections that are never truncated, and separate memory systems with explicit scope, authority and applicability. Retrieval is lexical and explainable.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>One long conversation as the memory.</li><li>Embedding-based retrieval, which misses fewer paraphrases but cannot explain every inclusion and exclusion.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>Silently cut context is worse than none. If mandatory content would exceed the hard limit, the Reasoner is not called and the task escalates. Likewise, statement wording alone never makes a conditional rule apply.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Harness and loop engineering">
+          <p class="tl-meta">Stage 05 of 13</p>
+          <h3>Harness and loop engineering</h3>
+          <p>The harness is what makes a stochastic worker safe to supervise.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>A Seatbelt jail generated per worker, a deny-by-default egress proxy, write-ahead dispatch with a nonce per instruction, process-tree sweeping, and durable budgets derived from journal timestamps so a restart cannot reset them.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Relying on the agent's own permission prompts.</li><li>Running workers in a Docker container.</li><li>In-memory budgets.</li></ul></div>
+            <div class="lesson"><h4>Lessons learned</h4><p>A process sweep that tracked nothing reported "quiescent". The fix: enumerate every place a worker can be recorded, and fail closed when any is unreadable. Separately, Docker is not a sandbox equivalent to Seatbelt here: the Agent Server spawns the jailed worker command, which could not be jailed inside a container. The runtime stays native.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Security and recovery">
+          <p class="tl-meta">Stage 06 of 13</p>
+          <h3>Security and recovery</h3>
+          <p>Every external effect has a crash point, and every crash point needs a defined recovery.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Journal intent before every external effect, replay CRC-checked journals on restart, reconcile in-flight dispatches from server evidence, and deliver only through a write-ahead, inspected path that applies the exact artifact to the working tree.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Retrying failed steps automatically.</li><li>Assuming operations are idempotent.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>When the system cannot establish what happened, it stops and asks. An instruction whose outcome is unknown becomes UNCERTAIN and waits for the engineer to rerun or abandon it. It is never resent blindly.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="T3 conversational integration">
+          <p class="tl-meta">Stage 07 of 13</p>
+          <h3>T3 conversational integration</h3>
+          <p>A conversational front-end, without giving up exact decisions.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>An Agent Client Protocol (ACP) front-end lets T3 Code drive the Supervisor. It translates conversation turns into typed commands over a shared command layer and shows progress from the journal. Decisions stay bound to the exact plan version and digest, question or artifact, and are re-checked under the task's lock.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Treating chat replies as approvals.</li><li>Putting orchestration inside the chat client.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>Free text is never an approval. Once a task exists, a chat message is not treated as an answer, an approval or a change, and decisions stay in the CLI by default because a shared client could answer forms on the engineer's behalf.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Independent evaluation">
+          <p class="tl-meta">Stage 08 of 13</p>
+          <h3>Independent evaluation</h3>
+          <p>A system that grades its own homework learns to pass its own homework.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Held-out evaluation packs and hidden tests, unreadable to workers and learners by machine configuration, frozen by digest, with run provenance recording the models that were actually observed.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Evaluating on the system's own tests.</li><li>Trusting self-reported improvement.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>Treating two "unknown" model identities as equal would fake comparability. Unknown never matches: arms are comparable only when every run reported real model identities that agree.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Mutation testing">
+          <p class="tl-meta">Stage 09 of 13</p>
+          <h3>Mutation testing</h3>
+          <p>Passing tests say little about whether the tests would catch a defect.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Measure test effectiveness with curated mutants (planted defects with a known intent), with PIT available as a mutation tool for Java. A test suite is credited for the mutants its own tests kill.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Line coverage as a proxy.</li><li>Counting tests.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>A planted defect that the hidden oracle cannot see measures nothing. A challenge is valid only if the base fails its oracle, the reference passes, and every mutant is caught.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Experiential learning">
+          <p class="tl-meta">Stage 10 of 13</p>
+          <h3>Experiential learning</h3>
+          <p>Learning from real work without letting a model write its own rules.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Extract candidates only, from engineer decisions and engineer-confirmed observations. Record usage as associations, consolidate deterministically across independent tasks, and deny cross-project transfer by default.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Promoting a model's reflections to rules automatically.</li><li>Rewarding memories that were retrieved before successful tasks.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>A successful task after a retrieval is not evidence that the memory caused the success. Usage is recorded as an association, never as proof, and nothing is promoted or demoted because of it; reconsideration needs checkable evidence, such as a changed version or file, or the engineer's own words contradicting a record.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Whole-project orchestration">
+          <p class="tl-meta">Stage 11 of 13</p>
+          <h3>Whole-project orchestration</h3>
+          <p>From one task to a project: a specification, a dependency graph and controlled integration.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>A validated project spec, a dependency graph of nodes run sequentially as ordinary Supervisor tasks, acceptance suites per requirement, and integration by compare-and-swap into a dedicated branch of a new disposable repository.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Parallel node execution.</li><li>Integration into existing repositories or a <code>main</code> branch.</li></ul></div>
+            <div class="lesson"><h4>Lessons learned</h4><p>A project-wide acceptance suite cannot pass before the project is complete, so suites are scoped per requirement and run for the requirements implemented so far. And a reverted artifact's episode would teach the wrong precedent, so it is invalidated when integration refuses the artifact.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="Self-organized experimental learning">
+          <p class="tl-meta">Stage 12 of 13</p>
+          <h3>Self-organized experimental learning</h3>
+          <p>Can a model organize its own improvement of engineering methodology?</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>A jailed learner writes synthetic challenges and candidate skill files; a trusted broker validates challenges and runs controlled experiments; an independent, held-out judge compares no learning, prescribed learning and self-organized learning.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Only a prescribed reflect-and-revise loop, kept as a comparison arm.</li><li>Changing model weights, which is outside this project's scope.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>Improvement on self-generated challenges is not evidence. Only the independent judge is, and the learner is never told what the judge contains.</p></div>
+          </div>
+        </li>
+        <li class="tl-entry" data-panel data-label="V1 closure">
+          <p class="tl-meta">Stage 13 of 13</p>
+          <h3>V1 closure</h3>
+          <p>Closing the first version with an honest account of what has and has not been shown.</p>
+          <div class="tl-grid">
+            <div><h4>Decision</h4><p>Close V1 as an architectural implementation: mechanisms validated deterministically with replay workers and scripted learners, and live evaluation explicitly pending.</p></div>
+            <div><h4>Alternatives considered</h4><ul><li>Declaring readiness on the strength of scripted runs.</li></ul></div>
+            <div class="lesson"><h4>Lesson learned</h4><p>Implemented mechanism, scripted validation and demonstrated live effectiveness are three different claims. This site keeps them apart; see <a href="#status">Status</a>.</p></div>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>

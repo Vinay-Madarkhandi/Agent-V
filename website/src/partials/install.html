@@ -1,0 +1,213 @@
+<section class="section" id="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>14</b> Install and daily use</p>
+      <h2 id="install-title">From a clone to your first supervised task</h2>
+      <p class="lede">Agent V runs natively on your Mac: two background services, one command and a private data directory. Install it once, start it, register a repository, and work from Claude Code, from T3 Code in the browser or from the terminal. The decisions that carry accountability stay in your terminal.</p>
+    </div>
+
+    <div class="inst" data-install>
+      <figure class="figure-card inst-stage">
+        <svg class="dg" viewBox="0 0 600 340" role="img" aria-labelledby="inst-svg-title inst-svg-desc">
+          <title id="inst-svg-title">What each step touches</title>
+          <desc id="inst-svg-desc">Nine parts of an Agent V installation on one Mac. Top row: the terminal with the agent-v command, the data directory ~/.agent-v, and your registered repositories. Middle row: launchd user agents, the two background services (OpenHands Agent Server and T3 Code, on 127.0.0.1), and T3 Code in the browser. Bottom row: protected decisions made in the CLI, the Agent V engine, and the Claude Code CLI started with agent-v claude under your own account.</desc>
+          <g class="inst-links">
+            <line class="spoke" data-link="terminal data" x1="185" y1="52" x2="215" y2="52"/>
+            <line class="spoke" data-link="data repo" x1="385" y1="52" x2="415" y2="52"/>
+            <line class="spoke" data-link="terminal launchd" x1="100" y1="81" x2="100" y2="136"/>
+            <line class="spoke" data-link="launchd services" x1="185" y1="165" x2="215" y2="165"/>
+            <line class="spoke" data-link="services browser" x1="385" y1="165" x2="415" y2="165"/>
+            <line class="spoke" data-link="services engine" x1="300" y1="194" x2="300" y2="251"/>
+            <line class="spoke" data-link="decision engine" x1="185" y1="280" x2="215" y2="280"/>
+            <line class="spoke" data-link="engine claude" x1="385" y1="280" x2="415" y2="280"/>
+          </g>
+          <g class="station" data-station="terminal" data-x="100" data-y="52"><rect class="dg-box dg-box--human" x="15" y="23" width="170" height="58" rx="9"/><text x="100" y="49" text-anchor="middle" class="t-strong">Terminal</text><text x="100" y="67" text-anchor="middle" class="t-xs">agent-v command</text></g>
+          <g class="station" data-station="data" data-x="300" data-y="52"><rect class="dg-box" x="215" y="23" width="170" height="58" rx="9"/><text x="300" y="49" text-anchor="middle" class="t-strong">~/.agent-v</text><text x="300" y="67" text-anchor="middle" class="t-xs">memory · tasks · config</text></g>
+          <g class="station" data-station="repo" data-x="500" data-y="52"><rect class="dg-box" x="415" y="23" width="170" height="58" rx="9"/><text x="500" y="49" text-anchor="middle" class="t-strong">Repositories</text><text x="500" y="67" text-anchor="middle" class="t-xs">registered once</text></g>
+          <g class="station" data-station="launchd" data-x="100" data-y="165"><rect class="dg-box" x="15" y="136" width="170" height="58" rx="9"/><text x="100" y="162" text-anchor="middle" class="t-strong">launchd</text><text x="100" y="180" text-anchor="middle" class="t-xs">user agents</text></g>
+          <g class="station" data-station="services" data-x="300" data-y="165"><rect class="dg-box" x="215" y="136" width="170" height="58" rx="9"/><text x="300" y="162" text-anchor="middle" class="t-strong">Agent Server · T3</text><text x="300" y="180" text-anchor="middle" class="t-xs">127.0.0.1 only</text></g>
+          <g class="station" data-station="browser" data-x="500" data-y="165"><rect class="dg-box" x="415" y="136" width="170" height="58" rx="9"/><text x="500" y="162" text-anchor="middle" class="t-strong">T3 in the browser</text><text x="500" y="180" text-anchor="middle" class="t-xs">127.0.0.1:3774</text></g>
+          <g class="station" data-station="decision" data-x="100" data-y="280"><rect class="dg-box dg-box--human" x="15" y="251" width="170" height="58" rx="9"/><text x="100" y="277" text-anchor="middle" class="t-strong">CLI decisions</text><text x="100" y="295" text-anchor="middle" class="t-xs">approve · answer · accept</text></g>
+          <g class="station" data-station="engine" data-x="300" data-y="280"><rect class="dg-box dg-box--core" x="215" y="251" width="170" height="58" rx="9"/><text x="300" y="277" text-anchor="middle" class="t-strong">Agent V engine</text><text x="300" y="295" text-anchor="middle" class="t-xs">plans · verifies · gates</text></g>
+          <g class="station" data-station="claude" data-x="500" data-y="280"><rect class="dg-box dg-box--model" x="415" y="251" width="170" height="58" rx="9"/><text x="500" y="277" text-anchor="middle" class="t-strong">Claude Code</text><text x="500" y="295" text-anchor="middle" class="t-xs">agent-v claude</text></g>
+          <circle class="walk-token js-only" data-inst-token r="8" cx="0" cy="0" transform="translate(100 23)"/>
+        </svg>
+        <figcaption>The highlighted parts are the ones a step touches. Solid dark outlines are where you act; the dashed outline is the real Claude Code CLI, under your own account.</figcaption>
+      </figure>
+
+      <div class="inst-panel" data-inst-panel>
+        <div class="progress js-only" aria-hidden="true"><span data-inst-progress></span></div>
+        <ol class="inst-steps" data-inst-steps>
+          <li data-panel data-label="1 Install" data-at="terminal" data-on="terminal data">
+            <p class="step-count">Step 1 of 9</p>
+            <h3>Install Agent V (macOS)</h3>
+            <div class="cmd"><pre><code>cd ~ &amp;&amp; git clone https://github.com/vinaymadarkhandi/Agent-V.git agent-v &amp;&amp; cd agent-v &amp;&amp; ./install.sh</code></pre></div>
+            <p class="muted">Clone into your home folder, not Desktop, Documents or Downloads: macOS blocks background services from reading those folders, and the installer refuses them.</p>
+            <p>The installer checks for Node.js 24.16.0 exactly, npm 11.10 or newer, uv and git, and tells you what is missing instead of installing system software. It installs the dependencies from the committed lockfile, the pinned T3 Code and worker adapter into the data directory (<code>~/.agent-v</code> by default), resolves the pinned OpenHands Agent Server with uv, links the <code>agent-v</code> command into <code>~/.local/bin</code> and defines the background services.</p>
+            <p class="muted">Setup asks a few questions, including the <strong>path</strong> to a worker credential file; it never reads the file's contents. Live work uses your own Claude Code installation and account, under Anthropic's terms. The installer never uses <code>sudo</code> and is safe to run again.</p>
+          </li>
+          <li data-panel data-label="2 Services" data-at="services" data-on="terminal launchd services browser">
+            <p class="step-count">Step 2 of 9</p>
+            <h3>Start and manage the services</h3>
+            <div class="cmd"><pre><code>agent-v start</code></pre></div>
+            <p>Starts the OpenHands Agent Server and T3 Code as launchd user agents on <code>127.0.0.1</code>, waits until they are ready and returns to the prompt. You can close the terminal.</p>
+            <div class="table-scroll">
+              <table class="prereq cmd-table">
+                <tbody>
+                  <tr><th scope="row"><code>agent-v status</code></th><td>Services, ports, autostart and the T3 address</td></tr>
+                  <tr><th scope="row"><code>agent-v doctor</code></th><td>Runtime and engine checks, including the sandbox self-test that must pass before workers run</td></tr>
+                  <tr><th scope="row"><code>agent-v logs t3 -f</code></th><td>Follow a service's log</td></tr>
+                  <tr><th scope="row"><code>agent-v restart</code></th><td>Stop, then start the services</td></tr>
+                  <tr><th scope="row"><code>agent-v stop</code></th><td>Stop them; work in progress is journaled and never resumes on its own</td></tr>
+                  <tr><th scope="row"><code>agent-v autostart enable|disable</code></th><td>Start the services at login, or stop doing so</td></tr>
+                  <tr><th scope="row"><code>agent-v open</code></th><td>Open T3 Code in the browser</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="muted">Autostart is infrastructure only: it never runs a task, approves a plan or resumes work.</p>
+          </li>
+          <li data-panel data-label="3 Repository" data-at="repo" data-on="terminal data repo">
+            <p class="step-count">Step 3 of 9</p>
+            <h3>Register a repository</h3>
+            <p>Tasks start from a baseline commit, so a repository needs at least one commit. A new one:</p>
+            <div class="cmd"><pre><code>mkdir -p ~/code/my-app &amp;&amp; cd ~/code/my-app &amp;&amp; git init -b main &amp;&amp; git commit --allow-empty -m "Initial commit"</code></pre></div>
+            <p>Then register it, in its folder:</p>
+            <div class="cmd"><pre><code>agent-v project add . --kind personal --id my-app --verify "mvn -q -B test" --reports target/surefire-reports --egress repo.maven.apache.org</code></pre></div>
+            <p class="muted">Agent V runs the <code>--verify</code> command itself, jailed, on the exact candidate; its result is the only test evidence that counts. <code>--egress</code> adds a host to the project's network allowlist.</p>
+          </li>
+          <li data-panel data-label="4 Claude Code" data-at="claude" data-on="terminal services engine claude">
+            <p class="step-count">Step 4 of 9</p>
+            <h3>Open Claude Code with Agent V</h3>
+            <p>In the registered project's folder:</p>
+            <div class="cmd"><pre><code>agent-v claude</code></pre></div>
+            <p>This starts the real, unmodified Claude Code CLI with Agent V connected, for this session only. Add <code>--resume</code> to continue an earlier session. To check the connection, type <code>/mcp</code> in Claude Code: it should list <code>agent-v · connected</code>.</p>
+            <p class="muted">Your own settings, plugins and slash commands work as usual. The session has no file-edit tools, and its Bash is sandboxed away from the repository and Agent V's state.</p>
+          </li>
+          <li data-panel data-label="5 Submit" data-at="claude" data-on="services engine data claude">
+            <p class="step-count">Step 5 of 9</p>
+            <h3>Submit a task</h3>
+            <p>Describe the work in the conversation. Claude Code reads the project's context and your memory, then asks you to confirm the Agent V submission (<code>agent_v_submit_task</code>). Confirm it, and Agent V takes over. Submitting the identical request again returns the same task, not a second one.</p>
+            <p>Every engineering request follows the full managed workflow: questions, plan approval, isolated execution, verification, review and your acceptance. That includes small changes: there is no adaptive lightweight path yet.</p>
+          </li>
+          <li data-panel data-label="6 Decide" data-at="decision" data-on="decision engine claude">
+            <p class="step-count">Step 6 of 9</p>
+            <h3>Decide in your terminal</h3>
+            <p>When Agent V waits for you, the conversation shows the exact command. Run it in your own terminal:</p>
+            <div class="cmd"><pre><code>agent-v status &lt;task&gt;</code></pre></div>
+            <div class="cmd"><pre><code>agent-v answer &lt;task&gt; &lt;questionId&gt; "&lt;answer&gt;"</code></pre></div>
+            <div class="cmd"><pre><code>agent-v approve &lt;task&gt; --plan &lt;N&gt;</code></pre></div>
+            <p>When the work is ready, inspect the exact artifact, then accept it by its SHA-256:</p>
+            <div class="cmd"><pre><code>agent-v patch &lt;task&gt;</code></pre></div>
+            <div class="cmd"><pre><code>agent-v accept &lt;task&gt; --artifact &lt;sha256&gt;</code></pre></div>
+            <p>Then say "continue" in Claude Code. Only the accepted artifact reaches your working tree; you review and commit it yourself.</p>
+          </li>
+          <li data-panel data-label="7 Resume" data-at="claude" data-on="engine data claude">
+            <p class="step-count">Step 7 of 9</p>
+            <h3>Close anything, come back later</h3>
+            <p>Close the terminal, Claude Code or the browser whenever you like. Tasks live in Agent V, not in a conversation, and running work continues. To pick up again:</p>
+            <div class="cmd"><pre><code>agent-v claude --resume</code></pre></div>
+            <p>Or start a new session and ask for your open tasks.</p>
+          </li>
+          <li data-panel data-label="8 Project" data-at="terminal" data-on="terminal engine repo claude">
+            <p class="step-count">Step 8 of 9</p>
+            <h3>Orchestrate a whole project</h3>
+            <p>Ask Claude Code to draft a project spec in <code>~/agent-v-specs/</code>; the session checks it with <code>agent_v_validate_spec</code>. Then, in your terminal:</p>
+            <div class="cmd"><pre><code>agent-v orchestrate init --spec ~/agent-v-specs/my-app.json --greenfield ~/code/my-app-build</code></pre></div>
+            <div class="cmd"><pre><code>agent-v project add ~/code/my-app-build --kind personal --id &lt;repository.projectId&gt; --verify "mvn -q -B test"</code></pre></div>
+            <div class="cmd"><pre><code>agent-v orchestrate create --spec ~/agent-v-specs/my-app.json</code></pre></div>
+            <div class="cmd"><pre><code>agent-v orchestrate step &lt;projectId&gt;</code></pre></div>
+            <div class="cmd"><pre><code>agent-v orchestrate status &lt;projectId&gt;</code></pre></div>
+            <p class="muted">Each step advances one node, an ordinary task that you approve and accept as usual. V1: Java, sequential nodes, integration only into the new repository.</p>
+          </li>
+          <li data-panel data-label="9 Memory" data-at="data" data-on="terminal data engine claude">
+            <p class="step-count">Step 9 of 9</p>
+            <h3>Keep what you know</h3>
+            <div class="cmd"><pre><code>agent-v memory list --project my-app</code></pre></div>
+            <div class="cmd"><pre><code>agent-v memory add --scope user --kind convention --generality rule --title "…" --statement "…"</code></pre></div>
+            <div class="cmd"><pre><code>agent-v remember &lt;task&gt; "…" --generality default --applies-when "…"</code></pre></div>
+            <p>Memory is plain files in your data directory, so it stays yours when models or interfaces change. Your own defaults and rules bind future plans, and Claude Code sessions can search them.</p>
+            <p class="muted">Automatic learning is off in the default home: nothing becomes a rule unless you add or accept it.</p>
+          </li>
+        </ol>
+        <div class="js-only controls" data-inst-controls>
+          <button type="button" class="btn" data-inst-prev>Previous</button>
+          <button type="button" class="btn btn--primary" data-inst-next>Next step</button>
+          <button type="button" class="btn motion-only" data-inst-play aria-pressed="false">Play</button>
+          <button type="button" class="btn" data-inst-reset>Restart</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="cols-2 reveal inst-more">
+      <div>
+        <h3>In the browser: T3 Code</h3>
+        <p class="muted">The same engine and the same tasks, in a browser conversation. <code>agent-v open</code> opens T3 Code at <code>http://127.0.0.1:3774</code>; the first time, with a one-time pairing link valid for five minutes.</p>
+        <p class="muted">Open a new thread in the <strong>control</strong> project, Agent V's control folder, and choose the provider <strong>Agent V</strong>. Describe the work; Agent V asks which registered repository it is for. Decide in your terminal as in step 6, then send <code>/decide</code> in the thread to keep following. Closing the browser does not stop work.</p>
+        <h3 class="inst-sub">Terminal only</h3>
+        <p class="muted">No conversation needed: create a task and let the engine drive it until it needs you, then decide with the same commands.</p>
+        <div class="cmd"><pre><code>agent-v task new &lt;project&gt; "&lt;title&gt;"</code></pre></div>
+        <div class="cmd"><pre><code>agent-v run &lt;task&gt;</code></pre></div>
+      </div>
+      <div>
+        <h3>Zero-quota demo</h3>
+        <p class="muted">No Anthropic account or model quota: the real engine, sandbox, Agent Server, Maven verification and delivery, with scripted models. Install it as a separate, disposable installation:</p>
+        <div class="cmd"><pre><code>./install.sh --home /tmp/agent-v-demo --instance demo --engine demo --yes --no-link --t3-port 3784 --agent-server-port 18640</code></pre></div>
+        <p class="muted inst-note">Then start and open it with <code>AGENT_V_HOME=/tmp/agent-v-demo bin/agent-v start</code> and <code>… open</code>. See <code>examples/zero-quota-demo/README.md</code>.</p>
+        <h3 class="inst-sub">Removing Agent V</h3>
+        <p class="muted"><code>agent-v uninstall</code> removes the services, autostart entries and the command link. It keeps all data: memory, tasks, projects, configuration and conversations.</p>
+      </div>
+    </div>
+
+    <div class="screens reveal" data-screens>
+      <h3>See it</h3>
+      <div class="screens-grid">
+        <figure class="screen" data-screen>
+          <div class="screen-frame">
+            <img src="./screens/t3-agent-v.png" width="1258" height="952" loading="lazy" decoding="async" alt="A T3 Code thread in the browser with the Agent V provider: a new task request, and a form asking which registered project the task is for before anything is created." />
+            <p class="screen-pending" aria-hidden="true">Screenshot pending</p>
+          </div>
+          <figcaption>Zero-quota demo installation: a T3 Code thread with the Agent V provider.</figcaption>
+        </figure>
+        <figure class="screen" data-screen>
+          <div class="screen-frame">
+            <img src="./screens/agent-v-status.png" width="1060" height="330" loading="lazy" decoding="async" alt="The output of agent-v status in a terminal: the background services with their loopback ports and health, autostart and the T3 address." />
+            <p class="screen-pending" aria-hidden="true">Screenshot pending</p>
+          </div>
+          <figcaption>Zero-quota demo installation: <code>agent-v status</code> in the terminal.</figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="split reveal inst-prereq">
+      <div>
+        <h3>Prerequisites</h3>
+        <div class="table-scroll">
+          <table class="prereq">
+            <tbody>
+              <tr><th scope="row">Operating system</th><td>macOS, validated on Apple Silicon. The runtime is macOS only: worker isolation uses Seatbelt, and on any other OS Agent V fails closed.</td></tr>
+              <tr><th scope="row">Node.js</th><td>24.16.0 exactly</td></tr>
+              <tr><th scope="row">npm</th><td>11.10 or newer</td></tr>
+              <tr><th scope="row">uv</th><td>Runs the pinned OpenHands Agent Server</td></tr>
+              <tr><th scope="row">git</th><td>Workspaces, baselines and repository facts</td></tr>
+              <tr><th scope="row">JDK 17 + Maven</th><td>For Java projects and their verification commands</td></tr>
+              <tr><th scope="row">Claude Code CLI</th><td>Your own installation and account, for live work only</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="callout callout--warn" style="margin-top:0">
+        <h3>Authentication and terms</h3>
+        <p>You need your own Claude Code installation and account. Anthropic's terms apply to your use: the Consumer Terms for Free, Pro, Max and Ultra plans, and the Commercial Terms for Team, Enterprise and API use. The Claude Agent SDK used by the worker adapter is governed by Anthropic's Commercial Terms, and Anthropic directs third-party Agent SDK products to API-key authentication.</p>
+        <p>Whether a particular setup is permitted is for you to determine under the terms that apply to your account. See <code>docs/DEPLOYMENT.md</code> in the repository. Agent V does not include, resell or proxy any model access.</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:40px">Troubleshooting</h3>
+    <div class="reveal" style="max-width:var(--measure)">
+      <details class="faq"><summary>A service does not become ready</summary><p><code>agent-v start</code> prints the last log lines. To read more, or to see which program holds a port:</p><div class="cmd"><pre><code>agent-v logs agent-server</code></pre></div><p></p><div class="cmd"><pre><code>agent-v status</code></pre></div><p></p></details>
+      <details class="faq"><summary>The sandbox self-test fails</summary><p>Run the doctor, which reports prerequisites, the credential reference, the adapter and the boundary self-test. Workers will not start until it passes.</p><div class="cmd"><pre><code>agent-v doctor</code></pre></div><p></p></details>
+      <details class="faq"><summary>Maven cannot resolve dependencies offline</summary><p>Prepare the Maven cache used by jailed verification:</p><div class="cmd"><pre><code>scripts/prepare-test-env.sh</code></pre></div><p></p></details>
+      <details class="faq"><summary>Runs stop when the laptop lid is closed</summary><p>Closing the lid on battery suspends the machine, and with it any run in progress. Keep the Mac awake and on power for long runs. State is journaled, so running the same command again continues safely.</p></details>
+    </div>
+  </div>
+</section>

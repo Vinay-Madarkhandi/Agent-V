@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-labelledby="t d">
+  <title id="t">Agent V</title>
+  <desc id="d">The Agent V mark and wordmark. Supervised, evidence-gated software engineering. The model proposes, deterministic code decides, the engineer stays accountable.</desc>
+  <rect width="1200" height="630" fill="#0f1113"/>
+  <!-- Construction lines: both strokes converge on the checkpoint node. -->
+  <g fill="none" stroke="#262c31" stroke-width="1.5">
+    <path d="M-12 0L188 379 388 0"/>
+    <circle cx="188" cy="379" r="34"/>
+    <path d="M60 520H1140"/>
+  </g>
+  <g transform="translate(60 187) scale(4)">
+    <path fill="#ece9e4" d="M9 12h8l12.5 25h-8zM55 12h-8L34.5 37h8z"/>
+    <circle fill="#5fc4d2" cx="32" cy="48" r="5.5"/>
+  </g>
+  <g transform="translate(340 262) scale(2.4)">
+    <path fill="#ece9e4" d="M0 0L11-25 22 0h-3.93L11-16.07 3.93 0zM6.92-6.8l1.59-3.6h4.98l1.59 3.6zM110.7-25h3.93l7.07 16.07 7.07-16.07h3.93L121.7 0z"/>
+    <g fill="none" stroke="#ece9e4" stroke-width="3.6">
+      <circle cx="34.6" cy="-9" r="7.6"/>
+      <path d="M42.2-18.4V2a6 6 0 0 1-6 6h-6M48.8-9H64A7.6 7.6 0 1 0 62.22-4.11M71 0v-9.1a7.5 7.5 0 0 1 15 0V0M94.7-23V-4a4 4 0 0 0 4 4h3M90.2-16.6h11.5"/>
+    </g>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif">
+    <text x="340" y="336" font-size="32" font-weight="600" fill="#ece9e4">Supervised, evidence-gated software engineering</text>
+    <text x="340" y="386" font-size="25" fill="#a1a7ae">The model proposes. Deterministic code decides.</text>
+    <text x="340" y="422" font-size="25" fill="#a1a7ae">The engineer stays accountable.</text>
+  </g>
+  <text x="60" y="566" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="19" letter-spacing="1.5" fill="#a1a7ae">OPEN SOURCE · MIT · macOS · VERSION 1</text>
+  <circle cx="1132" cy="560" r="6" fill="#5fc4d2"/>
+</svg>

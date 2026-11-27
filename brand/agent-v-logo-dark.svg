@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 64" width="212" height="64" role="img" aria-labelledby="t">
+  <title id="t">Agent V</title>
+  <!-- Agent V lockup for dark backgrounds. Mark and wordmark are paths: no font is needed to render this file. -->
+  <path fill="#ece9e4" d="M9 12h8l12.5 25h-8zM55 12h-8L34.5 37h8z"/>
+  <circle fill="#5fc4d2" cx="32" cy="48" r="5.5"/>
+  <g transform="translate(69 44.75)">
+    <path fill="#ece9e4" d="M0 0L11-25 22 0h-3.93L11-16.07 3.93 0zM6.92-6.8l1.59-3.6h4.98l1.59 3.6zM110.7-25h3.93l7.07 16.07 7.07-16.07h3.93L121.7 0z"/>
+    <g fill="none" stroke="#ece9e4" stroke-width="3.6">
+      <circle cx="34.6" cy="-9" r="7.6"/>
+      <path d="M42.2-18.4V2a6 6 0 0 1-6 6h-6M48.8-9H64A7.6 7.6 0 1 0 62.22-4.11M71 0v-9.1a7.5 7.5 0 0 1 15 0V0M94.7-23V-4a4 4 0 0 0 4 4h3M90.2-16.6h11.5"/>
+    </g>
+  </g>
+</svg>

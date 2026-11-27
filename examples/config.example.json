@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "agentServer": {
+    "url": "http://127.0.0.1:18630",
+    "apiKeyFile": "/Users/YOU/.agent-v/agent-server/session_api_key"
+  },
+  "claude": {
+    "oauthTokenFile": "/Users/YOU/.agent-v/secrets/claude-oauth-token",
+    "reasonerModel": "sonnet",
+    "reasonerEffort": "medium"
+  },
+  "providerEgress": {
+    "claude": ["api.anthropic.com"],
+    "npm": ["registry.npmjs.org"]
+  },
+  "orgs": [],
+  "projects": [
+    {
+      "id": "my-service",
+      "path": "/Users/YOU/code/my-service",
+      "kind": "personal",
+      "verify": [
+        { "id": "mvn-test", "argv": ["mvn", "-q", "-B", "test"], "timeoutMs": 1800000, "reportsDir": "target/surefire-reports", "env": { "JAVA_HOME": "/path/to/jdk-17" } }
+      ],
+      "egress": ["repo.maven.apache.org"],
+      "forbiddenPaths": ["pom.xml", ".mvn/**"],
+      "testGlobs": ["src/test/**/*.java"],
+      "mavenReadOnlyTail": true
+    }
+  ],
+  "budgets": {
+    "maxWorkerTurns": 10,
+    "maxConsecutiveCorrections": 3,
+    "turnDeadlineMs": 2700000,
+    "maxActiveMs": 14400000,
+    "maxLifetimeMs": 1209600000,
+    "maxWorkerLaunches": 24,
+    "maxReasonerCalls": 40,
+    "maxVerificationRuns": 12,
+    "maxReadOnlyWorkerRuns": 8
+  }
+}

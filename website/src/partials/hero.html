@@ -1,0 +1,106 @@
+<section class="hero" id="top" aria-labelledby="hero-title">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="kicker"><b>Open source</b> · macOS · <a href="https://github.com/vinaymadarkhandi/Agent-V/releases/tag/v1.0.0">v1.0.0</a></p>
+      <h1 id="hero-title" class="hero-title"><svg class="hero-mark" viewBox="8 10 48 46" aria-hidden="true" focusable="false"><path fill="currentColor" d="M9 12h8l12.5 25h-8zM55 12h-8L34.5 37h8z"/><circle fill="var(--accent)" cx="32" cy="48" r="5.5"/></svg><span>Agent V</span></h1>
+      <p class="vision">Governed professional intelligence and controlled engineering execution around the AI coding tools you already use.</p>
+      <blockquote class="philosophy">
+        <p>Eliminate yourself from the execution loop while keeping yourself in the accountability and decision-making loop.</p>
+      </blockquote>
+      <p class="muted"><strong>Agent V is not another coding agent, and not only a memory plugin.</strong> It is the layer around a coding harness, Claude Code today, that plans work, runs it in isolated workers, verifies and reviews the exact result, waits for your decisions, and keeps what was learned with its evidence, authority, provenance and applicability. You reach it from Claude Code, from T3 Code in the browser or from the <code>agent-v</code> command: three interfaces, one core.</p>
+      <ul class="hero-facts" aria-label="Principles">
+        <li>Models and harnesses change; your knowledge stays portable</li>
+        <li>Only what you confirm becomes a rule</li>
+        <li>Verification and authorization enforced in code and by the OS sandbox</li>
+        <li>Processes improve through observed evidence</li>
+      </ul>
+      <div class="btn-row">
+        <a class="btn btn--primary" href="#architecture">Explore the architecture</a>
+        <a class="btn" href="#interfaces">Three interfaces</a>
+        <a class="btn" href="#install">Install and use</a>
+        <a class="btn" href="#status">Current status</a>
+      </div>
+    </div>
+
+    <figure class="figure-card" data-hero>
+      <div class="figure-tools js-only">
+        <button type="button" class="icon-btn motion-only" data-motion-toggle aria-pressed="false" aria-label="Pause animation" title="Pause or play the animation">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><g class="i-pause" fill="currentColor"><rect x="2.5" y="2" width="3" height="10" rx="1"/><rect x="8.5" y="2" width="3" height="10" rx="1"/></g><path class="i-play" d="M3 2l9 5-9 5z" fill="currentColor" style="display:none"/></svg>
+        </button>
+      </div>
+      <svg class="dg" viewBox="0 0 640 500" role="img" aria-labelledby="hero-svg-title hero-svg-desc">
+        <title id="hero-svg-title">The Agent V supervisory loop</title>
+        <desc id="hero-svg-desc">The Master Supervisor, the deterministic core of Agent V, sits at the centre. Memory sends retrieved records to it; it sends a context pack to the Reasoner, which returns one action; policy and the completion gate check proposals and evidence; jailed Claude Code workers receive instructions and return candidate artifacts; the engineer receives decision requests and returns decisions bound to exact content; accepted work becomes an episode in memory.</desc>
+        <defs>
+          <marker id="h-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="h-arrow-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="dg-arrow--accent" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+
+        <rect class="dg-zone--jail" x="372" y="368" width="258" height="124" rx="12"/>
+        <text class="dg-zone-label dg-zone-label--jail" x="618" y="482" text-anchor="end">Seatbelt jail</text>
+
+        <g class="dg-edges">
+          <path id="hp-down" class="dg-edge" d="M308,68 V210" marker-end="url(#h-arrow)"/>
+          <path id="hp-up" class="dg-edge" d="M332,212 V70" marker-end="url(#h-arrow)"/>
+          <path id="hp-pack" class="dg-edge" d="M220,240 H136" marker-end="url(#h-arrow)"/>
+          <path id="hp-action" class="dg-edge" d="M134,262 H218" marker-end="url(#h-arrow)"/>
+          <path id="hp-propose" class="dg-edge" d="M420,240 H504" marker-end="url(#h-arrow)"/>
+          <path id="hp-verdict" class="dg-edge" d="M506,262 H422" marker-end="url(#h-arrow)"/>
+          <path id="hp-retrieve" class="dg-edge" d="M110,404 C110,330 222,318 238,290" marker-end="url(#h-arrow)"/>
+          <path id="hp-episode" class="dg-edge" d="M262,288 C262,350 190,360 182,402" marker-end="url(#h-arrow)"/>
+          <path id="hp-dispatch" class="dg-edge" d="M380,288 C380,345 452,352 462,400" marker-end="url(#h-arrow)"/>
+          <path id="hp-candidate" class="dg-edge" d="M548,402 C548,330 420,330 404,290" marker-end="url(#h-arrow)"/>
+        </g>
+        <g class="dg-elabels">
+          <text class="t-xs" x="300" y="136" text-anchor="end">approve plan vN</text>
+          <text class="t-xs" x="300" y="152" text-anchor="end">accept SHA-256</text>
+          <text class="t-xs" x="340" y="136">decision</text>
+          <text class="t-xs" x="340" y="152">requests</text>
+          <text class="t-xs" x="178" y="231" text-anchor="middle">context pack</text>
+          <text class="t-xs" x="176" y="281" text-anchor="middle">one action</text>
+          <text class="t-xs" x="463" y="231" text-anchor="middle">check</text>
+          <text class="t-xs" x="463" y="281" text-anchor="middle">verdict</text>
+          <text class="t-xs" x="126" y="346" text-anchor="end">retrieval</text>
+          <text class="t-xs" x="232" y="384">episode</text>
+          <text class="t-xs" x="400" y="342" text-anchor="end">instruction</text>
+          <text class="t-xs" x="556" y="356">candidate</text>
+        </g>
+
+        <g>
+          <rect class="dg-box--human" x="245" y="20" width="150" height="48" rx="8"/>
+          <text x="320" y="49" text-anchor="middle" class="t-strong">Engineer</text>
+        </g>
+        <g>
+          <rect class="dg-box--core" x="220" y="212" width="200" height="76" rx="10"/>
+          <text x="320" y="245" text-anchor="middle" class="t-strong">Master Supervisor</text>
+          <text x="320" y="266" text-anchor="middle" class="t-xs">Agent V core · deterministic</text>
+        </g>
+        <g>
+          <rect class="dg-box dg-box--model" x="14" y="222" width="120" height="56" rx="8"/>
+          <text x="74" y="246" text-anchor="middle" class="t-strong">Reasoner</text>
+          <text x="74" y="264" text-anchor="middle" class="t-xs">claude -p, no tools</text>
+        </g>
+        <g>
+          <rect class="dg-box" x="506" y="222" width="120" height="56" rx="8"/>
+          <text x="566" y="246" text-anchor="middle" class="t-strong">Policy · gate</text>
+          <text x="566" y="264" text-anchor="middle" class="t-xs">deterministic</text>
+        </g>
+        <g>
+          <rect class="dg-box" x="30" y="404" width="190" height="56" rx="8"/>
+          <text x="125" y="428" text-anchor="middle" class="t-strong">Memory</text>
+          <text x="125" y="446" text-anchor="middle" class="t-xs">four memory systems</text>
+        </g>
+        <g>
+          <rect class="dg-box dg-box--model" x="412" y="402" width="180" height="56" rx="8"/>
+          <text x="502" y="426" text-anchor="middle" class="t-strong">Claude Code workers</text>
+          <text x="502" y="444" text-anchor="middle" class="t-xs">edit an isolated workspace</text>
+        </g>
+        <g data-packets></g>
+      </svg>
+      <figcaption>
+        <span class="js-only motion-only hero-step" data-hero-step aria-hidden="true"></span>
+        <span>The Agent V supervisory loop. Dashed boxes are models: they propose and claim. Solid boxes are deterministic code or the engineer: they decide.</span>
+      </figcaption>
+    </figure>
+  </div>
+</section>

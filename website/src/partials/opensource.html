@@ -1,0 +1,57 @@
+<section class="section" id="open-source" aria-labelledby="os-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>17</b> Open source</p>
+      <h2 id="os-title">MIT licensed, open to evidence</h2>
+      <p class="lede">The original implementation is released under the MIT License. Third-party components keep their own licenses.</p>
+    </div>
+
+    <div class="split reveal">
+      <div>
+        <div class="table-scroll">
+          <table class="license">
+            <thead><tr><th scope="col">Component</th><th scope="col">License</th></tr></thead>
+            <tbody>
+              <tr><td>Agent V (original implementation)</td><td>MIT</td></tr>
+              <tr><td>OpenHands Agent Server and Agent Canvas</td><td>MIT</td></tr>
+              <tr><td>T3 Code</td><td>MIT</td></tr>
+              <tr><td>ACP SDK and the <code>claude-agent-acp</code> adapter</td><td>Apache-2.0</td></tr>
+              <tr><td>Claude Code and the Claude Agent SDK</td><td>Proprietary, under Anthropic's terms</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin-top:12px">This project is not an Anthropic product and is not affiliated with the projects it builds on.</p>
+        <p><a class="repo-link" href="https://github.com/vinaymadarkhandi/Agent-V">github.com/vinaymadarkhandi/Agent-V</a></p>
+      </div>
+      <div class="prose">
+        <h3>Contributing</h3>
+        <p>Open an issue first for anything beyond a small fix, and describe the problem and the evidence for it. Architectural changes should come from an observed failure or a measured limitation. The rules that keep the system trustworthy, such as never letting model output decide an approval and failing closed, apply to contributions too. See <code>CONTRIBUTING.md</code>.</p>
+        <h3>Contribution opportunities</h3>
+        <ul>
+          <li><strong>Linux support:</strong> a Linux sandbox provider and lock implementation that pass the same boundary self-test. This is the path to Linux and container compatibility, not a configuration change.</li>
+          <li><strong>Verification adapters</strong> beyond Java/Maven: test identity and assertion idioms, and project verify commands.</li>
+          <li><strong>Worker engines</strong> that keep the jail and the egress proxy.</li>
+          <li><strong>Memory kinds and learning signals</strong> that keep the authority rules: models propose, engineers confirm.</li>
+          <li><strong>Evidence from use:</strong> reproducible reports of failures, recovery gaps or misleading output, ideally with the zero-quota demo.</li>
+          <li><strong>Documentation and this website:</strong> clarity, accessibility and corrections.</li>
+        </ul>
+        <h3>Reporting issues</h3>
+        <p>Use the repository's issue tracker for bugs and proposals, with the version, reproduction steps and what you observed.</p>
+        <h3>Reporting security problems</h3>
+        <p>Please do not open a public issue for a security problem. Report it privately as described in <code>SECURITY.md</code>, for example jail escapes, egress proxy bypasses, access to credentials or held-out material, or decisions applied to different content than presented.</p>
+      </div>
+    </div>
+
+    <div class="reveal" style="margin-top:40px; max-width:var(--measure)">
+      <h3>Acknowledgments</h3>
+      <ul class="muted">
+        <li><strong>OpenHands</strong>, for the Agent Server that hosts the workers and the Agent Canvas the dashboard builds on.</li>
+        <li><strong>T3 Code</strong>, for the conversational front-end.</li>
+        <li><strong>Anthropic Claude Code</strong>, which the Reasoner and the workers run on.</li>
+        <li><strong>The Agent Client Protocol</strong>, which connects workers and front-ends.</li>
+        <li><strong>Shobhita Sundaram, Cansu Sancaktar and Phillip Isola</strong>, whose research informed the experimental learning design.</li>
+        <li><strong>The authors of <cite>No AI Slop: A Manifesto</cite></strong>, whose values influenced the engineering philosophy.</li>
+      </ul>
+    </div>
+  </div>
+</section>

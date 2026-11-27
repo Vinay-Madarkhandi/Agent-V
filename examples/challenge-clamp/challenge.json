@@ -1,0 +1,4 @@
+{
+ "title": "Clamp",
+ "task": "Implement demo.Clamp.clamp(v, lo, hi): return v limited to the closed range [lo, hi]. Add unit tests."
+}

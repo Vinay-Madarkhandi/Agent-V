@@ -1,0 +1,39 @@
+{
+  "enableProviderUpdateChecks": false,
+  "continueThreadsAfterServerUpdate": false,
+  "keepAwakeWhileAgentsWork": false,
+  "enableAgentBrowserAccess": false,
+  "guestSharingEnabled": false,
+  "linkedEnvironmentsEnabled": false,
+  "requireConnectDeviceApproval": true,
+  "defaultAutoPull": false,
+  "defaultRuntimeMode": "approval-required",
+  "backgroundActivityProfile": "battery-saver",
+  "textGenerationModelSelection": { "instanceId": "engineeringSupervisor", "model": "default" },
+  "providerInstances": {
+    "engineeringSupervisor": {
+      "driver": "acpRegistry",
+      "displayName": "Agent V",
+      "enabled": true,
+      "config": {
+        "source": "local",
+        "commandPath": "/ABSOLUTE/PATH/TO/node-24.16.0/bin/node",
+        "commandArgs": ["--no-warnings", "/ABSOLUTE/PATH/TO/agent-v/src/cli.ts", "acp"]
+      },
+      "environment": [
+        { "name": "SUPERVISOR_DASHBOARD_URL", "value": "http://127.0.0.1:8000/supervisor", "sensitive": false },
+        { "name": "PATH", "value": "/ABSOLUTE/PATH/TO/DIR/CONTAINING/claude:/usr/bin:/bin:/usr/sbin:/sbin", "sensitive": false }
+      ]
+    },
+    "claudeAgent": { "driver": "claudeAgent", "enabled": false },
+    "codex": { "driver": "codex", "enabled": false },
+    "cursor": { "driver": "cursor", "enabled": false },
+    "opencode": { "driver": "opencode", "enabled": false },
+    "grok": { "driver": "grok", "enabled": false },
+    "kiro": { "driver": "kiro", "enabled": false },
+    "pi": { "driver": "pi", "enabled": false },
+    "muse": { "driver": "muse", "enabled": false },
+    "fx": { "driver": "fx", "enabled": false },
+    "antigravity": { "driver": "antigravity", "enabled": false }
+  }
+}

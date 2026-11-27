@@ -1,0 +1,79 @@
+<section class="section" id="learning" aria-labelledby="learn-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>09</b> Learning from experience</p>
+      <h2 id="learn-title">Learn from what the engineer decided, not from what the model said</h2>
+      <p class="lede">Experiential learning (<code>src/learning/</code>) reads a finished task's journal and the engineer's classifications. It proposes candidate lessons with their evidence, withholds everything uncertain, and records usage only as association. Nothing it produces binds until the engineer accepts it.</p>
+    </div>
+
+    <div class="sorter reveal" data-sorter>
+      <div>
+        <h3>Sort an observation</h3>
+        <p class="muted js-only">Select an observation to see where the extractor puts it, and why.</p>
+        <ul class="signal-list js-only" data-sorter-list></ul>
+        <div class="table-scroll no-js-only">
+          <table class="authority sorter-table" data-sorter-table>
+            <thead><tr><th scope="col">Observation</th><th scope="col">Outcome</th><th scope="col">Why</th></tr></thead>
+            <tbody>
+              <tr data-bin="candidate"><td>Plan rejected: "Use constructor injection, not field injection."</td><td>Candidate</td><td>An engineer decision: the reason for rejecting a plan.</td></tr>
+              <tr data-bin="candidate"><td>Change request before the gate: "Return 404, not 500, for an unknown id."</td><td>Candidate</td><td>An engineer decision made before the gate.</td></tr>
+              <tr data-bin="candidate"><td>Answer to a material question: "Versions come from build metadata."</td><td>Candidate</td><td>A material answer from the engineer.</td></tr>
+              <tr data-bin="candidate"><td>A post-gate change request the engineer classified as a confirmed defect.</td><td>Candidate</td><td>An escaped-defect lesson, confirmed by the engineer.</td></tr>
+              <tr data-bin="candidate"><td>A finding dismissed with the disposition <code>false-positive</code>.</td><td>Candidate</td><td>A reviewer-calibration lesson. The disposition is the evidence.</td></tr>
+              <tr data-bin="candidate"><td>A finding dismissed with the disposition <code>risk-accepted</code>.</td><td>Candidate</td><td>A case-only decision. It is never generalized.</td></tr>
+              <tr data-bin="candidate"><td>The same gate code, <code>TESTS_NOT_EXECUTED</code>, twice in one task.</td><td>Candidate</td><td>A procedure candidate, written in fixed Agent V text for that code, never in the model's words.</td></tr>
+              <tr data-bin="withheld"><td>A finding dismissed without a disposition.</td><td>Withheld</td><td>Not evidence that the reviewer was wrong.</td></tr>
+              <tr data-bin="withheld"><td>A post-gate change request not yet classified.</td><td>Withheld</td><td>Unclassified observations are reported, never learned.</td></tr>
+              <tr data-bin="withheld"><td>An observation only the agent proposed.</td><td>Withheld</td><td>Proposed-only: the engineer has not confirmed it.</td></tr>
+              <tr data-bin="withheld"><td>A changed requirement.</td><td>Withheld</td><td>A changed requirement is not evidence of a defect.</td></tr>
+              <tr data-bin="association"><td>A task was accepted after retrieving record K.</td><td>Association</td><td>Usage is recorded. A successful task never proves the memory caused it.</td></tr>
+              <tr data-bin="association"><td>A plan citing record P was rejected, for a reason that does not mention P.</td><td>Association</td><td>Only the engineer's own words naming a record count as evidence against it.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="js-only">
+        <div class="bins">
+          <div class="bin" data-bin="candidate"><h4>Candidate</h4><ul></ul></div>
+          <div class="bin" data-bin="withheld"><h4>Withheld, with reason</h4><ul></ul></div>
+          <div class="bin" data-bin="association"><h4>Association only</h4><ul></ul></div>
+        </div>
+        <div class="callout verdict" aria-live="polite" data-sorter-verdict><p class="muted">No observation selected yet.</p></div>
+      </div>
+    </div>
+
+    <div class="split reveal" style="margin-top:56px">
+      <div class="prose">
+        <h3>Consolidation is deterministic</h3>
+        <p>The same lesson from two or more independent tasks becomes one consolidated candidate that cites all of them. It is merging, never a model summary. A near-duplicate of existing knowledge becomes support for that record rather than a copy.</p>
+        <div class="merge" data-merge aria-label="Consolidation example">
+          <div class="sources">
+            <div class="card">"Confirm the new test executed before claiming completion."<small>from task A · repeated gate code</small></div>
+            <div class="card">"Confirm the new test executed before claiming completion."<small>from task B · repeated gate code</small></div>
+          </div>
+          <div class="arrow" aria-hidden="true">→</div>
+          <div class="card card--out">One consolidated candidate<small>cites tasks A and B · project scope · awaits the engineer</small></div>
+        </div>
+        <p>The same lesson in two or more projects can become a reusable, profession-scope candidate only under the default-deny transfer policy, and only if its text names nothing project-specific. Otherwise it is reported, not made.</p>
+        <h3>Contradictions are recorded, not resolved</h3>
+        <p>A candidate on the same subject as an active record, but saying something different, is recorded on both. It cannot be accepted silently: the engineer supersedes or narrows.</p>
+      </div>
+      <div>
+        <h3>Reconsideration on evidence, never expiry by age</h3>
+        <p class="muted">A record is listed for the engineer when checkable evidence says so:</p>
+        <ul class="lines">
+          <li>A technology version it was learned under changed, for example a framework's major version.</li>
+          <li>A file it describes changed or disappeared: its recorded digest no longer matches.</li>
+          <li>A newer engineer record supersedes or contradicts it, or contradictory evidence was recorded.</li>
+          <li>A record it depends on was invalidated.</li>
+          <li>Its technologies left the project, or repeated bad outcomes are associated with it.</li>
+        </ul>
+        <p class="muted">The engineer can keep, narrow, revise, supersede or invalidate it. A review date only prompts a review: age alone never invalidates a principle.</p>
+      </div>
+    </div>
+
+    <div class="callout callout--status reveal">
+      <p><strong>Where and how far it has been shown.</strong> Automatic extraction runs only in a home explicitly opted in as a disposable evaluation environment, never in the default home. The mechanism is implemented and validated deterministically with synthetic journals. It has not been shown to improve engineering outcomes with live models.</p>
+    </div>
+  </div>
+</section>

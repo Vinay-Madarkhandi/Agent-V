@@ -1,0 +1,138 @@
+<section class="section" id="walkthrough" aria-labelledby="walk-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>05</b> Follow an engineering task</p>
+      <h2 id="walk-title">From a request to an accepted artifact</h2>
+      <p class="lede">A synthetic task on a small Java service: <em>"Add <code>GET /api/version</code>, returning the application version as JSON, with a test."</em> Step through the main path, then switch to what happens when tests fail, a plan is rejected, the reviewer finds a defect or a worker is interrupted.</p>
+    </div>
+
+    <div class="walk" data-walk>
+      <figure class="figure-card walk-stage">
+        <svg class="dg" viewBox="0 0 600 340" role="img" aria-labelledby="walk-svg-title walk-svg-desc">
+          <title id="walk-svg-title">Where the task is</title>
+          <desc id="walk-svg-desc">Nine stations around the Master Supervisor: engineer, Reasoner, memory, delivery, completion gate, worker, verification and reviewer. Every exchange passes through the Master Supervisor at the centre. Worker, verification and reviewer run jailed.</desc>
+          <rect class="dg-zone--jail" x="8" y="232" width="584" height="96" rx="12"/>
+          <text class="dg-zone-label dg-zone-label--jail" x="590" y="226" text-anchor="end">Jailed</text>
+          <g class="spokes">
+            <line class="spoke" data-spoke="engineer" x1="300" y1="165" x2="100" y2="52"/>
+            <line class="spoke" data-spoke="reasoner" x1="300" y1="165" x2="300" y2="52"/>
+            <line class="spoke" data-spoke="memory" x1="300" y1="165" x2="500" y2="52"/>
+            <line class="spoke" data-spoke="delivery" x1="300" y1="165" x2="100" y2="165"/>
+            <line class="spoke" data-spoke="gate" x1="300" y1="165" x2="500" y2="165"/>
+            <line class="spoke" data-spoke="worker" x1="300" y1="165" x2="100" y2="280"/>
+            <line class="spoke" data-spoke="verification" x1="300" y1="165" x2="300" y2="280"/>
+            <line class="spoke" data-spoke="reviewer" x1="300" y1="165" x2="500" y2="280"/>
+          </g>
+          <g class="station" data-station="engineer" data-x="100" data-y="52"><rect class="dg-box dg-box--human" x="15" y="23" width="170" height="58" rx="9"/><text x="100" y="49" text-anchor="middle" class="t-strong">Engineer</text><text x="100" y="67" text-anchor="middle" class="t-xs">decides</text></g>
+          <g class="station" data-station="reasoner" data-x="300" data-y="52"><rect class="dg-box dg-box--model" x="215" y="23" width="170" height="58" rx="9"/><text x="300" y="49" text-anchor="middle" class="t-strong">Reasoner</text><text x="300" y="67" text-anchor="middle" class="t-xs">proposes one action</text></g>
+          <g class="station" data-station="memory" data-x="500" data-y="52"><rect class="dg-box" x="415" y="23" width="170" height="58" rx="9"/><text x="500" y="49" text-anchor="middle" class="t-strong">Memory</text><text x="500" y="67" text-anchor="middle" class="t-xs">retrieval · episodes</text></g>
+          <g class="station" data-station="delivery" data-x="100" data-y="165"><rect class="dg-box" x="15" y="136" width="170" height="58" rx="9"/><text x="100" y="162" text-anchor="middle" class="t-strong">Delivery</text><text x="100" y="180" text-anchor="middle" class="t-xs">working tree only</text></g>
+          <g class="station" data-station="supervisor" data-x="300" data-y="165"><rect class="dg-box dg-box--core" x="215" y="136" width="170" height="58" rx="9"/><text x="300" y="162" text-anchor="middle" class="t-strong">Supervisor</text><text x="300" y="180" text-anchor="middle" class="t-xs">policy · journal</text></g>
+          <g class="station" data-station="gate" data-x="500" data-y="165"><rect class="dg-box" x="415" y="136" width="170" height="58" rx="9"/><text x="500" y="162" text-anchor="middle" class="t-strong">Completion gate</text><text x="500" y="180" text-anchor="middle" class="t-xs">deterministic</text></g>
+          <g class="station" data-station="worker" data-x="100" data-y="280"><rect class="dg-box dg-box--model" x="15" y="251" width="170" height="58" rx="9"/><text x="100" y="277" text-anchor="middle" class="t-strong">Worker</text><text x="100" y="295" text-anchor="middle" class="t-xs">Claude Code</text></g>
+          <g class="station" data-station="verification" data-x="300" data-y="280"><rect class="dg-box" x="215" y="251" width="170" height="58" rx="9"/><text x="300" y="277" text-anchor="middle" class="t-strong">Verification</text><text x="300" y="295" text-anchor="middle" class="t-xs">exact candidate</text></g>
+          <g class="station" data-station="reviewer" data-x="500" data-y="280"><rect class="dg-box dg-box--model" x="415" y="251" width="170" height="58" rx="9"/><text x="500" y="277" text-anchor="middle" class="t-strong">Reviewer</text><text x="500" y="295" text-anchor="middle" class="t-xs">read-only</text></g>
+          <circle class="walk-token js-only" data-token r="8" cx="0" cy="0" transform="translate(100 23)"/>
+        </svg>
+        <figcaption>Every exchange passes through the Master Supervisor. The token shows where the task is; its colour turns red at a failure and dark when the engineer holds it.</figcaption>
+      </figure>
+
+      <div>
+        <div class="js-only controls" role="tablist" aria-label="Scenario" data-walk-scenarios></div>
+        <div class="js-only">
+          <div class="step-card">
+            <div class="btn-row" style="justify-content:space-between">
+              <span class="step-count" data-walk-count>Step 1</span>
+              <span class="mode-chip" data-walk-mode>Clarifying</span>
+            </div>
+            <div aria-live="polite" aria-atomic="true">
+              <h3 data-walk-title></h3>
+              <p data-walk-text></p>
+            </div>
+            <div class="progress" aria-hidden="true"><span data-walk-progress></span></div>
+          </div>
+          <div class="controls">
+            <button type="button" class="btn" data-walk-prev>Previous</button>
+            <button type="button" class="btn btn--primary" data-walk-next>Next step</button>
+            <button type="button" class="btn motion-only" data-walk-play aria-pressed="false">Play</button>
+            <button type="button" class="btn" data-walk-reset>Restart</button>
+          </div>
+        </div>
+
+        <div class="steps-static">
+          <div data-scenario="main" data-label="Main path">
+            <h3>Main path</h3>
+            <ol class="steps">
+              <li data-at="engineer" data-mode="Clarifying"><strong>Requirements arrive</strong> <span>The engineer creates the task with <code>task new demo-service "Add a version endpoint"</code> and a description: GET /api/version returns the application version as JSON, with a test. The task starts in Clarifying.</span></li>
+              <li data-at="supervisor" data-mode="Clarifying"><strong>The Master Supervisor takes the task</strong> <span>It provisions an isolated workspace from a clean baseline and reads repository facts from the git object database at that baseline. Your checkout is never the workspace.</span></li>
+              <li data-at="reasoner" data-mode="Clarifying"><strong>Requirements analysis</strong> <span>With a clarification pack, the Reasoner identifies the requirements. Had anything material been ambiguous, it would have proposed ASK_USER, and the answers would have become requirements.</span></li>
+              <li data-at="memory" data-mode="Clarifying"><strong>Memory retrieval</strong> <span>For planning, retrieval selects records in the task's scopes. A binding project rule, "expose configuration values through a typed properties class", applies by declared applicability. A precedent episode is shown in compact form. Every exclusion is explained in the task's evidence.</span></li>
+              <li data-at="supervisor" data-mode="AwaitingApproval"><strong>A plan, checked by policy</strong> <span>The Reasoner proposes plan v1: approach, a touch set, and one acceptance criterion per requirement, such as "[test] GET /api/version returns 200 with the configured version". It cites the binding rule it applies. Policy checks coverage and memory citations, then the task waits for the engineer.</span></li>
+              <li data-at="engineer" data-mode="Executing"><strong>Human approval</strong> <span><code>approve &lt;task&gt; --plan 1</code>. The approval is bound to plan version 1 and its digest, so it cannot be replayed onto different content.</span></li>
+              <li data-at="worker" data-mode="Executing"><strong>Worker implementation</strong> <span>DELEGATE: the instruction is written ahead in the journal with a nonce, then sent through the Agent Server. A jailed Claude Code worker adds the controller, the properties class and a test, in the workspace only.</span></li>
+              <li data-at="verification" data-mode="Executing"><strong>Independent verification</strong> <span>RUN_VERIFICATION: the Supervisor runs <code>mvn -q -B test</code> in the jail, on a snapshot of the exact candidate, and parses the test reports itself.</span></li>
+              <li data-at="reviewer" data-mode="Executing"><strong>Independent review</strong> <span>REQUEST_REVIEW: a read-only reviewer checks that the cited test really covers the criterion and looks for defects. It confirms coverage at the source level.</span></li>
+              <li data-at="gate" data-mode="Executing" data-tone="fail"><strong>The gate finds a gap</strong> <span>The Reasoner proposes COMPLETE. The gate rejects it with <code>TESTS_NOT_EXECUTED</code>: the new test did not run in the build. A zero exit code alone is not test evidence. The structured problem goes back to the Reasoner.</span></li>
+              <li data-at="worker" data-mode="Executing"><strong>Correction</strong> <span>CONTINUE_SESSION: the worker fixes the test so the build's test runner picks it up. This is a new candidate, so the earlier verification and review are stale and are run again on it.</span></li>
+              <li data-at="gate" data-mode="ReadyForReview"><strong>The gate passes</strong> <span>Approved plan, current verification, the new test executed with assertions, a review of this exact candidate covering the criterion, no open findings, workers quiescent. The task is ready for the engineer.</span></li>
+              <li data-at="engineer" data-mode="ReadyForReview"><strong>Artifact acceptance</strong> <span><code>patch &lt;task&gt;</code> shows the exact patch and its SHA-256. The engineer reviews it and runs <code>accept &lt;task&gt; --artifact &lt;sha&gt;</code>, or requests changes.</span></li>
+              <li data-at="delivery" data-mode="Done"><strong>Inspected delivery</strong> <span>The exact artifact is applied to the working tree, only if the checkout still equals the baseline, and then inspected. Agent V never commits or pushes: the engineer does.</span></li>
+              <li data-at="memory" data-mode="Done"><strong>Experience consolidation</strong> <span>A verified episode records what was delivered: a precedent, never a rule. In a home opted in for learning, the engineer's decisions in this task can also become candidate lessons, which bind nothing until accepted.</span></li>
+            </ol>
+          </div>
+
+          <div class="scenario-static" data-scenario="failed-tests" data-label="Failed tests" data-branch="7" data-rejoin="12">
+            <h3>Alternative: failed tests</h3>
+            <p class="muted">After step 7 of the main path:</p>
+            <ol class="steps">
+              <li data-at="verification" data-mode="Executing" data-tone="fail"><strong>Verification fails</strong> <span>The new test fails: expected <code>"1.4.0"</code>, found <code>null</code>. The result is recorded against this exact candidate.</span></li>
+              <li data-at="reasoner" data-mode="Executing"><strong>The failure becomes context</strong> <span>The next implementation pack carries the failing test's output, fenced as untrusted text. The Reasoner proposes CONTINUE_SESSION with the failure; policy allows it.</span></li>
+              <li data-at="worker" data-mode="Executing"><strong>The worker corrects</strong> <span>It binds the property correctly. The workspace changed, so this is a new candidate.</span></li>
+              <li data-at="verification" data-mode="Executing"><strong>Verification of the new candidate</strong> <span>The build passes and the new test executed with assertions. The earlier failure stays in the journal.</span></li>
+              <li data-at="reviewer" data-mode="Executing"><strong>Review of the new candidate</strong> <span>The reviewer confirms that the test covers the criterion.</span></li>
+            </ol>
+            <p class="muted">Then continues from step 12.</p>
+          </div>
+
+          <div class="scenario-static" data-scenario="rejected-plan" data-label="Rejected plan" data-branch="5" data-rejoin="7">
+            <h3>Alternative: rejected plan</h3>
+            <p class="muted">After step 5 of the main path:</p>
+            <ol class="steps">
+              <li data-at="engineer" data-mode="Clarifying" data-tone="fail"><strong>The engineer rejects plan v1</strong> <span><code>reject &lt;task&gt; "Read the version from build metadata, not a hard-coded constant" --plan 1</code>. The task returns to Clarifying.</span></li>
+              <li data-at="reasoner" data-mode="Clarifying"><strong>The correction is binding context</strong> <span>The engineer's decision is now mandatory in the planning pack. The Reasoner proposes plan v2 that applies it. In a home opted in for learning, the rejection reason is also a candidate lesson.</span></li>
+              <li data-at="supervisor" data-mode="AwaitingApproval"><strong>Policy checks plan v2</strong> <span>Plan v2 is a new version with a new digest. No earlier decision carries over to it.</span></li>
+              <li data-at="engineer" data-mode="Executing"><strong>Approval of v2</strong> <span><code>approve &lt;task&gt; --plan 2</code>.</span></li>
+            </ol>
+            <p class="muted">Then continues from step 7.</p>
+          </div>
+
+          <div class="scenario-static" data-scenario="reviewer-finding" data-label="Reviewer finding" data-branch="8" data-rejoin="12">
+            <h3>Alternative: reviewer finding</h3>
+            <p class="muted">After step 8 of the main path:</p>
+            <ol class="steps">
+              <li data-at="reviewer" data-mode="Executing" data-tone="fail"><strong>A blocking finding</strong> <span>The reviewer raises BF-1: when the version property is missing, the endpoint returns 200 with an empty body instead of an error.</span></li>
+              <li data-at="gate" data-mode="Executing" data-tone="fail"><strong>The gate holds</strong> <span><code>FINDING_OPEN</code>. A finding is closed only by a review of changed code that confirms the fix, or by the engineer.</span></li>
+              <li data-at="worker" data-mode="Executing"><strong>The worker fixes it</strong> <span>CONTINUE_SESSION: it handles the missing property and adds a test for that case.</span></li>
+              <li data-at="verification" data-mode="Executing"><strong>Verification of the new candidate</strong> <span>Both tests executed and passed.</span></li>
+              <li data-at="reviewer" data-mode="Executing"><strong>The fix is confirmed</strong> <span>A review of the changed code confirms the fix and closes BF-1. The engineer could instead dismiss a finding, with a disposition such as <code>false-positive</code>; the disposition is what makes the dismissal a learning signal.</span></li>
+            </ol>
+            <p class="muted">Then continues from step 12.</p>
+          </div>
+
+          <div class="scenario-static" data-scenario="interruption" data-label="Worker interruption" data-branch="6" data-rejoin="8">
+            <h3>Alternative: worker interruption</h3>
+            <p class="muted">After step 6 of the main path:</p>
+            <ol class="steps">
+              <li data-at="supervisor" data-mode="Executing"><strong>Write-ahead dispatch</strong> <span>DELEGATE: <code>dispatch.planned</code> with a nonce is journaled, the message is queued on the Agent Server, the dispatch is marked SUBMITTING, and the conversation is run.</span></li>
+              <li data-at="worker" data-mode="Executing" data-tone="fail"><strong>Interruption</strong> <span>The Agent V process stops while the dispatch is in flight.</span></li>
+              <li data-at="supervisor" data-mode="Waiting" data-tone="fail"><strong>Recovery cannot establish the outcome</strong> <span>On restart the journals are replayed. The server snapshot cannot establish whether the instruction with that nonce was received, so it becomes UNCERTAIN and the task waits. It is never resent automatically.</span></li>
+              <li data-at="engineer" data-mode="Waiting"><strong>The engineer decides</strong> <span>After inspecting the worker conversation: <code>resolve &lt;task&gt; &lt;instructionId&gt; --rerun</code>, or <code>--abandon</code>.</span></li>
+              <li data-at="worker" data-mode="Executing"><strong>Rerun by decision</strong> <span>The instruction is sent again because the engineer decided so, and the worker implements.</span></li>
+            </ol>
+            <p class="muted">Then continues from step 8.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

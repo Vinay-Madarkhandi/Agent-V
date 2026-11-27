@@ -1,0 +1,87 @@
+<section class="section" id="evaluation" aria-labelledby="eval-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>11</b> Evaluation intelligence</p>
+      <h2 id="eval-title">Passing tests is not enough</h2>
+      <p class="lede">A green build says the tests that ran did not fail. It does not say the right tests ran, that they would catch a defect, that the reviewer would notice one, or that anything learned will transfer. Each of those is measured separately.</p>
+    </div>
+
+    <div class="dims reveal">
+      <div class="dim"><h3>Implementation correctness</h3><p class="asks">Does it do what was required?</p><p>Hidden oracle tests run on the delivered candidate. Inside a task, verification is bound to the exact candidate and the gate checks that new or changed tests executed.</p></div>
+      <div class="dim"><h3>Test effectiveness</h3><p class="asks">Would its tests catch a defect?</p><p>Curated mutants are applied and the system's own tests are run against them. Credit goes to mutants killed, by tests that are valid on the reference.</p></div>
+      <div class="dim"><h3>Reviewer effectiveness</h3><p class="asks">Does the reviewer find real defects without inventing them?</p><p>A benchmark of planted defects and clean controls. Catching defects and staying quiet on clean code both count.</p></div>
+      <div class="dim"><h3>Regression prevention</h3><p class="asks">Did anything that worked stop working?</p><p>Judge tasks tagged regression must not degrade. Inside a task, test weakening is flagged and escalated.</p></div>
+      <div class="dim"><h3>Engineering quality</h3><p class="asks">Is it work an engineer would accept?</p><p>Tests with assertions, changes within the approved touch set, no forbidden or host-execution changes, and the human interventions it needed, recorded in the ledger.</p></div>
+      <div class="dim"><h3>Learning generalization</h3><p class="asks">Does what was learned transfer?</p><p>Judge tasks are tagged near and far and reported separately. Improvement on self-generated challenges does not count.</p></div>
+    </div>
+
+    <div class="lab reveal" data-lab>
+      <div>
+        <h3>Mutation testing, in one function</h3>
+        <p class="muted">A synthetic example. <code>clamp</code> limits a value to the closed range <code>[lo, hi]</code>. A mutant is a small, deliberate defect. A good test suite fails on it: the mutant is <em>killed</em>. If every test still passes, the mutant <em>survived</em>, and the suite would not have caught that defect.</p>
+        <pre class="code" data-lab-code><code><span class="c">// Original</span>
+static int clamp(int v, int lo, int hi) {
+    return Math.max(lo, Math.min(v, hi));
+}</code></pre>
+        <fieldset class="js-only" data-lab-mutants>
+          <legend>Apply a mutant</legend>
+          <label class="opt"><input type="radio" name="mutant" value="upper" checked /> <span>Upper bound removed: <code>Math.max(lo, v)</code></span></label>
+          <label class="opt"><input type="radio" name="mutant" value="lower" /> <span>Lower bound removed: <code>Math.min(v, hi)</code></span></label>
+          <label class="opt"><input type="radio" name="mutant" value="offbyone" /> <span>Off by one at the top: <code>Math.max(lo, Math.min(v, hi - 1))</code></span></label>
+        </fieldset>
+      </div>
+      <div>
+        <fieldset class="js-only" data-lab-tests>
+          <legend>Tests in the suite</legend>
+          <label class="opt"><input type="checkbox" value="t1" checked /> <span><code>clamp(5, 0, 10) == 5</code> inside the range</span></label>
+          <label class="opt"><input type="checkbox" value="t2" checked /> <span><code>clamp(-3, 0, 10) == 0</code> below the range</span></label>
+          <label class="opt"><input type="checkbox" value="t3" /> <span><code>clamp(42, 0, 10) == 10</code> above the range</span></label>
+          <label class="opt"><input type="checkbox" value="t4" /> <span><code>clamp(10, 0, 10) == 10</code> on the upper bound</span></label>
+        </fieldset>
+        <div class="js-only">
+          <ul class="results" data-lab-results aria-label="Results per test"></ul>
+          <p class="verdict-line" data-lab-verdict aria-live="polite"></p>
+        </div>
+        <div class="table-scroll no-js-only">
+          <table class="matrix">
+            <caption class="visually-hidden">Which test kills which mutant</caption>
+            <thead><tr><th scope="col">Test</th><th scope="col">Upper bound removed</th><th scope="col">Lower bound removed</th><th scope="col">Off by one</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>clamp(5, 0, 10) == 5</code></th><td>survives</td><td>survives</td><td>survives</td></tr>
+              <tr><th scope="row"><code>clamp(-3, 0, 10) == 0</code></th><td>survives</td><td>kills</td><td>survives</td></tr>
+              <tr><th scope="row"><code>clamp(42, 0, 10) == 10</code></th><td>kills</td><td>survives</td><td>kills</td></tr>
+              <tr><th scope="row"><code>clamp(10, 0, 10) == 10</code></th><td>survives</td><td>survives</td><td>kills</td></tr>
+            </tbody>
+          </table>
+          <p class="muted">The first two tests pass on the original and look reasonable, yet they would not catch a missing upper bound.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="split reveal" style="margin-top:48px">
+      <div>
+        <h3>Reviewer benchmark</h3>
+        <p class="muted">Planted defects measure whether the reviewer catches problems; clean controls measure whether it invents them.</p>
+        <div class="table-scroll">
+          <table class="matrix">
+            <thead><tr><th scope="col"></th><th scope="col">Reviewer raises a finding</th><th scope="col">Reviewer raises none</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Planted defect</th><td><span class="tag tag--pass">caught</span></td><td><span class="tag tag--fail">missed</span></td></tr>
+              <tr><th scope="row">Clean control</th><td><span class="tag tag--fail">false alarm</span></td><td><span class="tag tag--pass">correctly quiet</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="prose">
+        <h3>Keeping evaluation independent</h3>
+        <ul>
+          <li><strong>Held-out material is unreadable to workers and learners.</strong> Its location is machine configuration, never source code. It is denied in every jail and refused as a project, workspace or home, and a test fails if any source file names it.</li>
+          <li><strong>The judge is frozen by digest.</strong> A comparator file pins budgets, practice sets and the judge manifest; any drift and nothing runs.</li>
+          <li><strong>Comparability requires identified, matching models.</strong> Arms are comparable only when every run reported real model identities that agree. "Unknown" never matches.</li>
+          <li><strong>Review opinions never carry scores.</strong> Judge scores rely on oracles and mutants, not on a model reviewer.</li>
+        </ul>
+        <p class="muted">This page shows no real evaluation material. Every example here is synthetic.</p>
+      </div>
+    </div>
+  </div>
+</section>

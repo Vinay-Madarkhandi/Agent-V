@@ -1,0 +1,49 @@
+<section class="section" id="security" aria-labelledby="sec-title">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <p class="kicker"><b>12</b> Security and authorization</p>
+      <h2 id="sec-title">Trust is assigned, not assumed</h2>
+      <p class="lede">Every principal is trusted for some things and never for others. Isolation is enforced by the operating system, decisions are bound to exact content, and when something cannot be established the system fails closed.</p>
+    </div>
+
+    <div class="table-scroll reveal">
+      <table class="authority sec-table">
+        <caption class="visually-hidden">Principals and what each is trusted for</caption>
+        <thead><tr><th scope="col">Principal</th><th scope="col">Trusted for</th><th scope="col">Never trusted for</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Engineer, through the CLI</th><td>Decisions: plan approval, answers, artifact acceptance, classifications, learning acceptance, finding dismissal</td><td>—</td></tr>
+          <tr><th scope="row">Agent V code</th><td>Enforcing policy, gates, budgets, delivery and recovery</td><td>—</td></tr>
+          <tr><th scope="row">Reasoner (<code>claude -p</code>, no tools)</th><td>Proposing one action at a time</td><td>Approving anything; claims about the repository; evidence</td></tr>
+          <tr><th scope="row">Workers (Claude Code, jailed)</th><td>Editing the task workspace</td><td>Claims of completion; anything outside the workspace</td></tr>
+          <tr><th scope="row">Reviewer (read-only worker)</th><td>An independent opinion on coverage and defects</td><td>Being the only basis for evaluation scores</td></tr>
+          <tr><th scope="row">Experimental learner (jailed)</th><td>Writing challenges and candidate skills in its workspace</td><td>Budgets, homes, commands, benchmarks, authority</td></tr>
+          <tr><th scope="row">Repository content, worker output, memory text</th><td>Data</td><td>Instructions: always fenced as untrusted</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cols-2 reveal" style="margin-top:36px">
+      <div class="prose">
+        <h3>Boundaries</h3>
+        <ul class="lines">
+          <li><strong>Worker jail.</strong> Credential directories, every Agent V data directory's tasks, memory, configuration and secrets, held-out roots and other workers' directories are always denied, even inside readable paths. Paths are canonicalized, including paths that do not exist yet.</li>
+          <li><strong>Self-test first.</strong> A deterministic boundary self-test, part of <code>agent-v doctor</code>, must pass before workers run. A missing sandbox provider fails closed.</li>
+          <li><strong>Credentials.</strong> The worker credential is injected by the launcher and scrubbed from tool subprocesses. Agent V stores only the path to the credential file and never reads its value.</li>
+          <li><strong>Held-out material</strong> is located by machine configuration, never by source code; it is denied in every jail and refused as a project, workspace or home.</li>
+          <li><strong>Local services only.</strong> T3 Code and the Agent Server listen on <code>127.0.0.1</code>. The installer never uses <code>sudo</code>, and the services are user agents.</li>
+        </ul>
+      </div>
+      <div class="prose">
+        <h3>Authorization</h3>
+        <ul class="lines">
+          <li><strong>Bound to exact content.</strong> A plan version and its digest; a question id; the full artifact SHA-256 with its candidate and verification. A decision cannot be replayed onto different content.</li>
+          <li><strong>Re-checked under the task's lock,</strong> so stale, replayed or concurrent decisions are refused or recognized as already applied.</li>
+          <li><strong>The CLI decides.</strong> T3 and the dashboard cannot make decisions by default; optional in-chat decision forms are for a dedicated client environment only, because a shared client could answer forms on your behalf.</li>
+          <li><strong>Learned knowledge never binds</strong> without the engineer's <code>learn accept</code>.</li>
+          <li><strong>Delivery is exact.</strong> Only the accepted artifact, to the working tree only, only if the checkout still equals the baseline; host-execution surfaces need explicit acknowledgement.</li>
+        </ul>
+        <p class="muted">Found a problem? Please report it privately as described in <code>SECURITY.md</code>, not in a public issue.</p>
+      </div>
+    </div>
+  </div>
+</section>

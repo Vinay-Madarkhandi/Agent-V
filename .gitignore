@@ -1,0 +1,16 @@
+node_modules/
+website/node_modules/
+website/dist/
+coverage/
+*.log
+.DS_Store
+.idea/
+.vscode/
+# Runtime state never belongs in the repository (it lives in $AGENT_V_HOME, by default ~/.agent-v)
+.openhands/
+*.key
+session_api_key
+secret_key
+claude-oauth-token
+.env
+.env.*
