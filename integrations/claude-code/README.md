@@ -68,6 +68,10 @@ These are Claude Code's own enforcement mechanisms. Prompts and hooks are not re
    - **Follow the nodes:** each node is an ordinary task that you follow from the session.
 4. **Close and return any time.** Tasks live in Agent V, not in the conversation. Use `agent-v claude --resume`, or open a new session and ask for the status of open tasks (`agent_v_list_tasks`).
 
+## Native memory hooks
+
+Separately from `agent-v claude`, `agent-v native setup claude` installs Agent V's native memory into Claude Code for every session, including plain `claude`. It registers the MCP server and writes lifecycle hooks to `~/.claude/settings.json` (or `.claude/settings.json` with `--workspace`), preserving your other hooks. Pass `--no-hooks` to skip the hooks. See [native memory hooks](../../docs/NATIVE.md#always-on-memory-loop-in-claude-code-hooks) for the events and behavior.
+
 ## Requirements
 
 - `agent-v start` running (the Agent Server).

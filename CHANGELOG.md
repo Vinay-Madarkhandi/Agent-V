@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Native memory
+- **Claude Code hooks.** `agent-v native setup claude` (or `all`) writes lifecycle hooks into `settings.json`, preserving other hooks. Use `--no-hooks` to opt out. Hooks recall memories per prompt, save "remember that" directives, record tool activity, checkpoint sessions, and consolidate each session's outcome at `SessionEnd`. Errors go to `hooks.log` and never block Claude.
+- **Memory consolidation.** Recall strengthens memories. Unreinforced candidates and episodic entries fade during dreaming, and recurring episodes across 3 or more sessions generalize into patterns. Dreaming runs at most every 18 hours from hooks.
+- **Experience profile.** Level, XP and career, computed from recorded outcomes. Exposed through the new `experience_profile` MCP tool (13 tools in total) and shown at session start.
+
 ## 1.0.0 (unreleased: release candidate)
 
 **The first public release of Agent V.**
