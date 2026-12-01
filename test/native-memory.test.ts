@@ -449,4 +449,15 @@ describe("human-like memory and career growth", () => {
       expect(formatExperience(exp)).toMatch(/Career: 2 sessions across 1 projects/);
     } finally { rmSync(user, { recursive: true, force: true }); }
   });
+  it("does not outcome-promote an unverified user-correction signal from a passing session", () => {
+    const cp = memory.checkpoint({ title: "Fix parser", summary: "edited parser", nextSteps: [] });
+    memory.finish({ sessionId: cp.id, expectedRevision: cp.revision, summary: "tests pass", evidence: "last verification command passed: npm test", outcome: "success" });
+    const signal = memory.propose('The user may have corrected the agent: "no, use the other config file"', "auto-captured signal",
+      { kind: "episodic", category: "episode", tags: ["auto-captured", "user-correction"], sessionId: cp.id });
+    const recovery = memory.propose("When `npm test` failed with a missing fixture, it was resolved by regenerating fixtures", "auto-captured recovery",
+      { kind: "episodic", category: "episode", tags: ["auto-captured", "recovery"], sessionId: cp.id });
+    memory.dream();
+    expect(memory.get(signal.id).status).toBe("candidate");
+    expect(memory.get(recovery.id).status).toBe("accepted");
+  });
 });

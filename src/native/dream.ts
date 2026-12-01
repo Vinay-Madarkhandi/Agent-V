@@ -182,7 +182,9 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
       entry.evaluation?.needsHumanReview === true;
     if (highImpact) continue;
 
-    const fromSuccess = entry.support.some(s => s.sessionId && successSessions.has(s.sessionId));
+    // A passing session verifies work, not a guessed interpretation of what the user meant.
+    const unverifiedSignal = entry.tags.includes("user-correction");
+    const fromSuccess = !unverifiedSignal && entry.support.some(s => s.sessionId && successSessions.has(s.sessionId));
     const uniqueSessions = new Set(entry.support.flatMap(s => s.sessionId ? [s.sessionId] : [])).size;
     if (fromSuccess || (uniqueSessions >= 2 && unhelpful === 0)) {
       entry.status = "accepted";
