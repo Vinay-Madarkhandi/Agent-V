@@ -100,8 +100,20 @@ async function sessionStart(memory: FolderMemory, storeDir: string, sid: string,
   return context("SessionStart", clip(lines.join("\n"), 3500));
 }
 
-const DIRECTIVE = /^\s*(remember( that)?|from now on|going forward|always|never)\b/i;
+const EXPLICIT_DIRECTIVE = /^(remember( that)?|from now on|going forward|note for the future)\b/i;
+const RULE_DIRECTIVE = /^(always|never)\b/i;
 const NOT_DIRECTIVE = /^\s*never\s+mind\b|\?\s*$/i;
+const MAX_DIRECTIVE_CHARS = 300;
+const PATH_LIKE = /\S\/\S|(^|[\s"'`(])\/\S|\b[\w-]+\.[A-Za-z][A-Za-z0-9]{0,5}\b/;
+
+/** An explicit memory request, or a short single-sentence always/never rule that is not about one specific file. */
+function isDirective(text: string): boolean {
+  if (text.length > MAX_DIRECTIVE_CHARS || NOT_DIRECTIVE.test(text)) return false;
+  if (EXPLICIT_DIRECTIVE.test(text)) return true;
+  if (!RULE_DIRECTIVE.test(text) || text.includes("\n")) return false;
+  const plain = text.replace(/\b(e\.g|i\.e)\./gi, "");
+  return (plain.match(/[.!?]+(\s|$)/g) ?? []).length <= 1 && !PATH_LIKE.test(plain);
+}
 const CORRECTIVE = /\b(don't|do not|never|stop|instead)\b/i;
 const SOFT_CORRECTION = /^\s*(no[,.! ]|wrong|that's not|that’s not|don't|do not|stop|instead)/i;
 
@@ -129,11 +141,9 @@ async function userPrompt(memory: FolderMemory, storeDir: string, sid: string, i
   } catch (error) { log(storeDir, "UserPromptSubmit", error); }
 
   const trimmed = prompt.trim();
-  const directive = trimmed.length <= 600 && !NOT_DIRECTIVE.test(trimmed) &&
-    (DIRECTIVE.test(trimmed) || /\bremember that\b|\bfrom now on\b/i.test(trimmed));
-  if (directive) {
-    try {
-      const statement = trimmed.replace(/^remember( that)?\s*[:,-]?\s*/i, "").trim() || trimmed;
+  const statement = trimmed.replace(/^remember( that)?\s*[:,-]?\s*/i, "").trim() || trimmed;
+  if (isDirective(trimmed)) {
+    if (!memory.hasAccepted(statement)) try {
       const entry = memory.propose(statement, `Stated by the user in Claude Code session ${sid}`, {
         kind: "semantic", category: CORRECTIVE.test(trimmed) ? "correction" : "preference", priority: "normal",
       });

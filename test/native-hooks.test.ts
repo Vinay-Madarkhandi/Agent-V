@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderMemory } from "../src/native/memory.ts";
+import { runHook } from "../src/native/hooks.ts";
 import { isVerification, summarize } from "../src/native/working.ts";
 
 const cli = resolve(import.meta.dirname, "../bin/agent-v");
@@ -211,5 +212,54 @@ describe("verification command detection", () => {
   it.each(["npm test", "npx vitest run x", "cargo test", "cd a && npm run build", "pnpm lint", "python -m pytest -q", "go test ./...", "make check; echo done", "CI=1 npm test", "npm test || true"])("treats %s as verification", cmd => {
     expect(isVerification(cmd)).toBe(true);
     expect(summarize([{ t: 1, type: "bash", cmd, ok: true }]).verification).toMatchObject({ cmd, ok: true });
+  });
+});
+
+describe("in-process hooks", () => {
+  let dir: string, store: string;
+  beforeEach(() => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "av-inproc-")));
+    mkdirSync(join(dir, ".git"));
+    store = dir + "-store";
+  });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); rmSync(store, { recursive: true, force: true }); });
+  const h = (input: object) => runHook(JSON.stringify({ session_id: "sx", cwd: dir, ...input }), { folder: dir, storage: store, noUserMemory: true });
+  const say = (prompt: string) => h({ hook_event_name: "UserPromptSubmit", prompt });
+  const accepted = () => new FolderMemory(dir, store).context("", "accepted", 0, { limit: 50 }).entries.map(e => e.text);
+
+  describe("directive capture", () => {
+    it.each([
+      ["Remember that we deploy from the release branch", "we deploy from the release branch"],
+      ["from now on use pnpm", "from now on use pnpm"],
+      ["Going forward, keep commits small", "Going forward, keep commits small"],
+      ["Note for the future: staging is flaky on Mondays", "Note for the future: staging is flaky on Mondays"],
+      ["Always use pnpm for installs", "Always use pnpm for installs"],
+      ["Never commit directly to main!", "Never commit directly to main!"],
+    ])("saves %s", async (prompt, text) => {
+      expect(await say(prompt)).toContain("Saved to Agent V memory");
+      expect(accepted()).toEqual([text]);
+    });
+
+    it.each([
+      "He said remember that the build is slow",
+      "I think from now on is a weird phrase",
+      "Always edit src/native/hooks.ts first",
+      "Never touch package.json",
+      "Always run the tests. Then push. Then deploy.",
+      "Always do this\nand also that",
+      "Always " + "x".repeat(300),
+      "Remember that " + "y".repeat(300),
+      "Never mind",
+      "Always use tabs?",
+    ])("does not save %j", async prompt => {
+      expect(await say(prompt)).toBeUndefined();
+      expect(accepted()).toEqual([]);
+    });
+
+    it("does not save the same accepted directive twice", async () => {
+      expect(await say("Always use pnpm for installs")).toContain("Saved");
+      expect(await say("always  use pnpm for installs") ?? "").not.toContain("Saved");
+      expect(accepted()).toHaveLength(1);
+    });
   });
 });

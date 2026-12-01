@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { queryFtsAndNeighbors, queryGraphFromStores } from "./db.ts";
 import { dreamDocument, type DreamOptions, type DreamReport } from "./dream.ts";
 import {
-  HANDOFF_ROLES, STATUSES, normalizeFiles, proposalOptions, text,
+  HANDOFF_ROLES, STATUSES, normalized, normalizeFiles, proposalOptions, text,
   type Entry, type HandoffRole, type ProposalOptions, type Scope, type Session, type SessionHandoff, type Status,
 } from "./model.ts";
 import { computeExperience } from "./experience.ts";
@@ -230,6 +230,11 @@ export class FolderMemory {
     return computeExperience(this.local.read(), this.personal?.exists() ? this.personal.read() : undefined, Date.now());
   }
   seed() { return seedFolder(this); }
+  /** True when an accepted entry with the same normalized text already exists. */
+  hasAccepted(text: string): boolean {
+    const wanted = normalized(text);
+    return [...this.local.read().entries, ...(this.personal?.read().entries ?? [])].some(e => e.status === "accepted" && normalized(e.text) === wanted);
+  }
   review() {
     const all = [...this.local.read().entries, ...(this.personal?.read().entries ?? [])];
     const candidates = all.filter(e => e.status === "candidate").map(view);
