@@ -32,7 +32,12 @@ const validEntry = (e: unknown, scope: Scope): e is Entry => object(e) && typeof
   optional(e.reason) &&
   (e.expiresAt === undefined || date(e.expiresAt)) && (e.decided === undefined || date(e.decided)) &&
   Array.isArray(e.support) && e.support.every(s => object(s) && typeof s.evidence === "string" && date(s.at) && optional(s.sessionId)) &&
+  (e.recall === undefined || (object(e.recall) && Number.isSafeInteger(e.recall.count) && Number(e.recall.count) >= 0 && date(e.recall.last))) &&
   Array.isArray(e.feedback) && e.feedback.every(f => object(f) && ["useful", "unhelpful", "contradicted"].includes(f.outcome as string) && typeof f.evidence === "string" && date(f.at));
+
+const validCareer = (c: unknown) => object(c) && date(c.since) && ["sessions", "success", "partial", "failure"].every(k => Number.isSafeInteger(c[k]) && Number(c[k]) >= 0) &&
+  strings(c.folders);
+const validMeta = (m: unknown) => m === undefined || (object(m) && (m.lastDream === undefined || date(m.lastDream)) && (m.career === undefined || validCareer(m.career)));
 
 const validSession = (s: unknown): s is Session => object(s) && typeof s.id === "string" && Number.isSafeInteger(s.revision) &&
   Number(s.revision) > 0 && typeof s.title === "string" && typeof s.summary === "string" && strings(s.nextSteps) &&
@@ -128,7 +133,7 @@ export class NativeStore {
       };
     }
     if (!object(data) || data.version !== 2 || !Array.isArray(data.entries) || !data.entries.every(e => validEntry(e, this.scope)) ||
-        !Array.isArray(data.sessions) || !data.sessions.every(validSession) ||
+        !Array.isArray(data.sessions) || !data.sessions.every(validSession) || !validMeta(data.meta) ||
         new Set(data.entries.map(e => e.id)).size !== data.entries.length || new Set(data.sessions.map(s => s.id)).size !== data.sessions.length) {
       throw new Error("unrecognized memory format");
     }

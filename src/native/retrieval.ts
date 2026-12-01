@@ -16,14 +16,34 @@ export interface SelectExtras {
   folderPath?: string;
 }
 
-function lastActivityMs(entry: Entry): number {
-  const times = [Date.parse(entry.created), ...entry.support.map(s => Date.parse(s.at)), ...entry.feedback.map(f => Date.parse(f.at))].filter(Number.isFinite);
+export function lastActivityMs(entry: Entry): number {
+  const times = [Date.parse(entry.created), ...entry.support.map(s => Date.parse(s.at)), ...entry.feedback.map(f => Date.parse(f.at)),
+    ...(entry.recall ? [Date.parse(entry.recall.last)] : [])].filter(Number.isFinite);
   return times.length ? Math.max(...times) : Date.now();
+}
+
+const BASE_STABILITY: Record<string, number> = {
+  "human-stated": 365, "human-confirmed": 365, "outcome-verified": 120, consolidated: 60, "agent-claimed": 14,
+};
+
+/** Memory stability in days: grows with rehearsal (recalls) and confirmed usefulness. */
+export function stabilityDays(entry: Entry): number {
+  let base = BASE_STABILITY[defaultAuthority(entry)] ?? 14;
+  if (entry.kind === "episodic") base = Math.min(base, 45);
+  const recalls = entry.recall?.count ?? 0;
+  const useful = entry.feedback.filter(f => f.outcome === "useful").length;
+  return base * (1 + 0.5 * Math.log(1 + recalls)) * (1 + 0.3 * useful);
+}
+
+/** Retention R = exp(-ageDays / stability) since last activity (forgetting curve). */
+export function retention(entry: Entry, nowMs = Date.now()): number {
+  const ageDays = Math.max(0, (nowMs - lastActivityMs(entry)) / 86_400_000);
+  return Math.exp(-ageDays / stabilityDays(entry));
 }
 
 export function salience(entry: Entry, nowMs = Date.now()): { factor: number; ageDays: number } {
   const ageDays = Math.max(0, (nowMs - lastActivityMs(entry)) / 86_400_000);
-  const recency = entry.priority === "important" ? 0.9 + 0.1 / (1 + ageDays / 90) : 1 / (1 + ageDays / 30);
+  const recency = entry.priority === "important" ? 0.9 + 0.1 / (1 + ageDays / 90) : 0.35 + 0.65 * retention(entry, nowMs);
   const useful = entry.feedback.filter(f => f.outcome === "useful").length;
   const unhelpful = entry.feedback.filter(f => f.outcome === "unhelpful").length;
   const supportBoost = 1 + 0.15 * Math.log2(Math.max(1, entry.support.length));

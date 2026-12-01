@@ -1,5 +1,7 @@
+import { createHash, randomUUID } from "node:crypto";
 import { jaccard } from "../util/misc.ts";
 import { normalized, tokens, type Document, type Entry } from "./model.ts";
+import { retention } from "./retrieval.ts";
 
 export interface DreamOptions {
   staleDays?: number;
@@ -12,6 +14,8 @@ export interface DreamReport {
   deduplicated: number;
   promoted: number;
   pruned: number;
+  faded: number;
+  generalized: number;
   activeCount: number;
   candidateCount: number;
 }
@@ -61,6 +65,51 @@ function nearDuplicate(a: Entry, b: Entry, aTokens: Set<string>, bTokens: Set<st
   return jaccard(aTokens, bTokens) >= 0.85;
 }
 
+const GENERIC_TOKENS = new Set("task outcome success failure partial session when failed resolved by ran command".split(" "));
+
+/** Cluster live episodic entries and distil recurring patterns into new candidates. Returns the number created. */
+function generalizeEpisodes(data: Document, now: string): number {
+  const episodes = data.entries.filter(e => e.kind === "episodic" && (e.status === "candidate" || e.status === "accepted"))
+    .sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
+  const toks = new Map(episodes.map(e => [e.id, new Set(tokens(e.text).filter(t => !GENERIC_TOKENS.has(t)))]));
+  const related = (a: Entry, b: Entry) =>
+    jaccard(toks.get(a.id)!, toks.get(b.id)!) >= 0.35 ||
+    (a.tags.includes("recovery") && b.tags.includes("recovery") && (a.files ?? []).some(f => (b.files ?? []).includes(f)));
+  const clusters: Entry[][] = [];
+  for (const e of episodes) {
+    const home = clusters.find(c => related(c[0], e));
+    if (home) home.push(e); else clusters.push([e]);
+  }
+  const keys = new Set(data.entries.flatMap(e => e.key ? [e.key] : []));
+  let created = 0;
+  for (const cluster of clusters) {
+    const sessionIds = new Set(cluster.flatMap(e => e.support.flatMap(s => s.sessionId ? [s.sessionId] : [])));
+    if (sessionIds.size < 3) continue;
+    const ids = cluster.map(e => e.id).sort();
+    const key = `pattern:${createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 16)}`;
+    if (keys.has(key)) continue;
+    const recovery = cluster.some(e => e.tags.includes("recovery"));
+    const best = cluster.slice().sort((a, b) => b.support.length - a.support.length || a.created.localeCompare(b.created))[0];
+    const support = [...sessionIds].map(sessionId => {
+      const s = cluster.flatMap(e => e.support).find(x => x.sessionId === sessionId)!;
+      return { evidence: s.evidence, at: now, sessionId };
+    });
+    const files = [...new Set(cluster.flatMap(e => e.files ?? []))].slice(0, 20);
+    const kind = recovery ? "procedural" : "semantic";
+    const body = `Recurring pattern across ${sessionIds.size} sessions: ${best.text}`.slice(0, 600);
+    const evidence = `Generalized during dreaming from episodes ${ids.join(", ")}`.slice(0, 2000);
+    data.entries.push({
+      id: randomUUID(), text: body, evidence, status: "candidate", created: now, kind,
+      category: recovery ? "procedure" : "fact", authority: "consolidated", scope: cluster[0].scope,
+      origin: "consolidated", key, tags: ["generalized"], priority: "normal",
+      ...(files.length ? { files } : {}), dependsOn: ids.slice(0, 12), support, feedback: [],
+    });
+    keys.add(key);
+    created++;
+  }
+  return created;
+}
+
 /**
  * Consolidate a native memory document atomically:
  * expire past-due entries, retire repeatedly contradicted items,
@@ -70,7 +119,7 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
   const nowMs = options.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const staleMs = Math.max(1, options.staleDays ?? 30) * 86_400_000;
-  let expired = 0, contradicted = 0, deduplicated = 0, promoted = 0, pruned = 0;
+  let expired = 0, contradicted = 0, deduplicated = 0, promoted = 0, pruned = 0, faded = 0, generalized = 0;
 
   for (const entry of data.entries) {
     if (entry.status !== "candidate" && entry.status !== "accepted") continue;
@@ -107,6 +156,8 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
       }
     }
   }
+
+  generalized = generalizeEpisodes(data, now);
 
   const entryById = new Map(data.entries.map(e => [e.id, e]));
   const successSessions = new Set(data.sessions.filter(s => s.status === "completed" && s.outcome === "success").map(s => s.id));
@@ -152,8 +203,28 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
       entry.reason = "stale unconfirmed observation";
       entry.decided = now;
       pruned++;
+      continue;
+    }
+    if (entry.priority !== "important" && useful === 0 && retention(entry, nowMs) < 0.05) {
+      entry.status = "invalidated";
+      entry.reason = "faded: not reinforced";
+      entry.decided = now;
+      faded++;
     }
   }
+
+  for (const entry of data.entries) {
+    if (entry.status !== "accepted" || entry.kind !== "episodic" || entry.origin === "human") continue;
+    if (entry.priority === "important" || entry.category === "constraint" || entry.category === "correction") continue;
+    if (retention(entry, nowMs) < 0.02) {
+      entry.status = "invalidated";
+      entry.reason = "faded episode; lesson retained in generalized memory if any";
+      entry.decided = now;
+      faded++;
+    }
+  }
+
+  data.meta = { ...data.meta, lastDream: now };
 
   return {
     expired,
@@ -161,6 +232,8 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
     deduplicated,
     promoted,
     pruned,
+    faded,
+    generalized,
     activeCount: data.entries.filter(e => e.status === "accepted").length,
     candidateCount: data.entries.filter(e => e.status === "candidate").length,
   };

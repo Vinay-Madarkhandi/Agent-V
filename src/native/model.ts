@@ -60,6 +60,7 @@ export interface Entry {
   evaluation?: ProposalEvaluation;
   support: { evidence: string; at: string; sessionId?: string }[];
   feedback: { outcome: "useful" | "unhelpful" | "contradicted"; evidence: string; at: string }[];
+  recall?: { count: number; last: string };
 }
 
 export const HANDOFF_ROLES = ["builder", "verifier", "reviewer", "synthesizer", "planner"] as const;
@@ -89,11 +90,26 @@ export interface Session {
   handoff?: SessionHandoff;
 }
 
+export interface Career {
+  since: string;
+  sessions: number;
+  success: number;
+  partial: number;
+  failure: number;
+  folders: string[];
+}
+
+export interface DocumentMeta {
+  lastDream?: string;
+  career?: Career;
+}
+
 export interface Document {
   version: 2;
   folder: string;
   entries: Entry[];
   sessions: Session[];
+  meta?: DocumentMeta;
 }
 
 export interface ProposalOptions {
