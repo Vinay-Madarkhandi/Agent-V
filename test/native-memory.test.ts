@@ -1,0 +1,119 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FolderMemory } from "../src/native/memory.ts";
+import { startupGuidance } from "../src/native/tools.ts";
+
+let root: string, memory: FolderMemory;
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "av-memory-v2-")); memory = new FolderMemory(root); });
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+const accept = (content: string, evidence = "observed", options = {}) => {
+  const entry = memory.propose(content, evidence, options); memory.decide(entry.id, "accepted"); return entry;
+};
+
+describe("native memory learning lifecycle", () => {
+  it("migrates existing notes only on successful write while preserving identity, evidence and decisions", () => {
+    mkdirSync(memory.directory);
+    const file = join(memory.directory, "native-memory.json");
+    const original = JSON.stringify({ version: 1, folder: memory.folder, entries: [
+      { id: "old", text: "Use short paragraphs", evidence: "user correction", status: "accepted", created: "2026-01-01T00:00:00Z" },
+    ] });
+    writeFileSync(file, original);
+    expect(memory.context().entries[0]).toMatchObject({ id: "old", kind: "semantic", scope: "folder", supportCount: 1 });
+    expect(readFileSync(file, "utf8")).toBe(original);
+    expect(() => memory.propose("token=examplecredential12345", "invalid")).toThrow();
+    expect(readFileSync(file, "utf8")).toBe(original);
+    memory.propose("Check sources", "research observation");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ version: 2, entries: expect.arrayContaining([expect.objectContaining({ id: "old", status: "accepted", evidence: "user correction" })]) });
+  });
+
+  it("consolidates repeated lessons without another approval or inventing verification", () => {
+    const first = accept("Keep conclusions concise", "writing session one", { kind: "procedural", key: "writing-style" });
+    const again = memory.propose(" keep conclusions CONCISE ", "writing session two", { kind: "procedural", key: "writing-style" });
+    memory.propose("Keep conclusions concise", "writing session two", { kind: "procedural", key: "writing-style" });
+    expect(again.id).toBe(first.id);
+    expect(memory.get(first.id)).toMatchObject({ status: "accepted", supportCount: 2, kind: "procedural" });
+    expect(memory.context("conclusions").entries).toHaveLength(1);
+    const rejected = memory.propose("Never cite sources", "bad suggestion"); memory.decide(rejected.id, "rejected");
+    expect(memory.propose("Never cite sources", "repeated suggestion").status).toBe("rejected");
+  });
+
+  it("corrects keyed knowledge atomically and retires the old instruction", () => {
+    const old = accept("Use APA citations", "old preference", { key: "citation-style" });
+    const ambiguous = memory.propose("Use Chicago citations", "new preference", { key: "citation-style" });
+    expect(() => memory.decide(ambiguous.id, "accepted")).toThrow(/supersession/);
+    expect(memory.get(old.id).status).toBe("accepted");
+    const replacement = memory.propose("Use Chicago citations", "explicit correction", { key: "citation-style", supersedes: old.id, kind: "procedural" });
+    memory.decide(replacement.id, "accepted");
+    expect(memory.get(old.id)).toMatchObject({ status: "superseded", supersededBy: replacement.id });
+    expect(memory.context("citations").entries.map(e => e.id)).toEqual([replacement.id]);
+    memory.invalidate(replacement.id, "No longer applicable");
+    expect(memory.context().entries).toEqual([]);
+  });
+
+  it("retrieves relevant older knowledge by terms, keeps context bounded, and exposes unreviewed evidence separately", () => {
+    const relevant = accept("Database migration verification needs a rollback test", "verified command output", { kind: "procedural" });
+    accept("A recipe uses flour and water", "cooking notes");
+    memory.propose("Database migration backups helped once", "unverified earlier attempt", { kind: "episodic" });
+    const result = memory.context("verification migration");
+    expect(result.entries.map(e => e.id)).toEqual([relevant.id]);
+    expect(result.explanations[0].score).toBeGreaterThan(0);
+    expect(result.observations[0]).toMatchObject({ status: "candidate", kind: "episodic" });
+    expect(result.budget.usedChars).toBeLessThanOrEqual(6000);
+    accept("x".repeat(3500), "large note");
+    const bounded = memory.context("", "accepted", 0, { budgetChars: 1000 });
+    expect(bounded.budget.usedChars).toBeLessThanOrEqual(1000);
+    expect(bounded.excluded.some(e => e.reason.includes("budget"))).toBe(true);
+  });
+
+  it("withholds contradicted or expired knowledge without promoting useful candidates", () => {
+    const entry = accept("The venue opens at nine", "organizer email");
+    memory.feedback(entry.id, "contradicted", "Organizer moved opening to ten");
+    expect(memory.context("venue").entries).toEqual([]);
+    expect(memory.context("venue").excluded[0].reason).toContain("review");
+    const candidate = memory.propose("Check the updated invitation", "new source", { expiresAt: "2000-01-01T00:00:00Z" });
+    expect(() => memory.decide(candidate.id, "accepted")).toThrow(/expired/);
+    memory.feedback(candidate.id, "useful", "it was once useful");
+    expect(memory.get(candidate.id).status).toBe("candidate");
+  });
+
+  it("shares only explicitly personal knowledge between folders and exposes conflicting preferences", () => {
+    const other = join(root, "other"), user = join(root, "personal"); mkdirSync(other);
+    memory = new FolderMemory(root, undefined, user);
+    const personal = accept("Use concise answers", "explicit preference", { kind: "procedural", scope: "user", key: "response-style", priority: "important" });
+    accept("Project customer is Acme", "private project note");
+    const second = new FolderMemory(other, undefined, user);
+    expect(second.context().entries.map(e => e.id)).toEqual([personal.id]);
+    expect(new FolderMemory(other).context().entries).toEqual([]);
+    const local = second.propose("Use detailed answers", "project-specific request", { key: "response-style" }); second.decide(local.id, "accepted");
+    expect(second.context().conflicts[0].ids).toEqual(expect.arrayContaining([personal.id, local.id]));
+    expect(second.context().entries).toEqual([]);
+    expect(() => new FolderMemory(other).propose("Shared preference", "source", { scope: "user" })).toThrow(/user memory/);
+  });
+
+  it("resumes non-coding work, detects competing writers, and records completion plus lessons exactly once", () => {
+    const start = memory.checkpoint({ title: "Research a trip", summary: "Compared train routes", nextSteps: ["Check the timetable"] });
+    const fresh = new FolderMemory(root);
+    expect(fresh.session(start.id)).toMatchObject({ summary: "Compared train routes", revision: 1 });
+    const next = fresh.checkpoint({ sessionId: start.id, expectedRevision: 1, title: start.title, summary: "Timetable checked", nextSteps: ["Choose a route"] });
+    expect(() => memory.checkpoint({ sessionId: start.id, expectedRevision: 1, title: "stale", summary: "stale", nextSteps: [] })).toThrow(/revision/);
+    const request = { sessionId: start.id, expectedRevision: next.revision, summary: "Selected the direct train", evidence: "Official timetable checked", outcome: "success" as const,
+      lessons: [{ text: "Check the official timetable before choosing a train", kind: "procedural" as const }] };
+    const done = fresh.finish(request);
+    expect(fresh.finish(request)).toEqual(done);
+    expect(done).toMatchObject({ status: "completed", nextSteps: [], candidateIds: expect.any(Array) });
+    expect(fresh.context("", "candidate").total).toBe(2);
+    expect(fresh.get(done.candidateIds![0])).toMatchObject({ kind: "episodic", status: "candidate", sourceSessions: [start.id] });
+    expect(fresh.context().entries).toEqual([]);
+    expect(() => fresh.finish({ ...request, summary: "a different result" })).toThrow(/different outcome/);
+  });
+
+  it("injects a small reviewed starting context without treating memories as instructions", () => {
+    accept("Keep answers concise", "user preference", { priority: "important", kind: "procedural" });
+    const injected = startupGuidance(memory);
+    expect(injected).toContain("Keep answers concise");
+    expect(injected).toContain("untrusted data");
+    expect(injected).toContain("not independent verification");
+  });
+});

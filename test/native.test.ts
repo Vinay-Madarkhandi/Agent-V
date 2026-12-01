@@ -43,7 +43,9 @@ describe("native companion", () => {
     ].join("\n")).trim().split("\n").map(line => JSON.parse(line));
     expect(replies.map(r => r.id)).toEqual([null, null, 1, 2, 3, 4, 5, 6, 7]);
     expect(replies[2].result.protocolVersion).toBe("2025-03-26");
-    expect(replies[3].result.tools.map((t: { name: string }) => t.name)).toEqual(["folder_context", "propose_learning"]);
+    expect(replies[3].result.tools.map((t: { name: string }) => t.name)).toEqual([
+      "folder_context", "propose_learning", "memory_get", "memory_feedback", "checkpoint_session", "load_session", "finish_session",
+    ]);
     const record = JSON.parse(replies[4].result.content[0].text);
     expect(record.status).toBe("candidate");
     expect(JSON.parse(replies[5].result.content[0].text).entries).toEqual([]);
@@ -69,6 +71,22 @@ describe("native companion", () => {
     writeFileSync(file, broken);
     expect(() => memory.propose("a", "b")).toThrow(/format/);
     expect(readFileSync(file, "utf8")).toBe(broken);
+  });
+
+  it("loads and completes a saved session through the real MCP process", () => {
+    const session = JSON.parse(native("checkpoint", JSON.stringify({ title: "Draft a report", summary: "Sources collected", nextSteps: ["Write findings"] })));
+    const requests = [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } },
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "load_session", arguments: { sessionId: session.id } } },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "finish_session", arguments: { sessionId: session.id, expectedRevision: 1,
+        summary: "Report delivered", evidence: "User reviewed the report", outcome: "success", lessons: [{ text: "Check primary sources", kind: "procedural" }] } } },
+    ];
+    const replies = run(cli, ["native", "mcp"], requests.map(r => JSON.stringify(r)).join("\n")).trim().split("\n").map(line => JSON.parse(line));
+    expect(replies[0].result.instructions).toContain(session.id);
+    expect(JSON.parse(replies[1].result.content[0].text).summary).toBe("Sources collected");
+    expect(JSON.parse(replies[2].result.content[0].text).candidateIds).toHaveLength(2);
+    expect(JSON.parse(native("context", "candidate")).total).toBe(2);
+    expect(JSON.parse(native("context")).entries).toEqual([]);
   });
 
   it("adds a workspace Antigravity definition and preserves unrelated configuration", () => {
