@@ -2,6 +2,8 @@
 // health, ports and T3 Code settings. It starts INFRASTRUCTURE only (the Agent Server, T3 Code and, optionally, the
 // read-only dashboard API). It never starts, resumes or decides engineering work: tasks run only when the engineer
 // runs them, exactly as before. No component here calls a model.
+import { isDeepStrictEqual } from "node:util";
+import { writeJson } from "../util/fs.ts";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -263,12 +265,6 @@ export async function healthy(home: string, cfg: RuntimeConfig, s: ServiceName):
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// T3 Code settings: Agent V is the only enabled provider, and T3's title generation uses it, so T3 never sends a
-// conversation to another vendor's agent. Unknown keys the user set are preserved.
-
-const OTHER_PROVIDERS = ["claudeAgent", "codex", "cursor", "opencode", "grok", "kiro", "pi", "muse", "fx", "antigravity"];
-const LEGACY_PROVIDER_IDS = ["engineeringSupervisor"];
-
 export function t3Settings(home: string, cfg: RuntimeConfig, existing: Record<string, unknown> = {}): Record<string, unknown> {
   const engineArgs = cfg.engine === "demo"
     ? ["--no-warnings", join(REPO, "examples", "zero-quota-demo", "demo-acp.ts"), `http://127.0.0.1:${cfg.agentServer.port}`, runtimePaths(home).agentServerKey]
@@ -279,35 +275,27 @@ export function t3Settings(home: string, cfg: RuntimeConfig, existing: Record<st
   ];
   if (cfg.engine === "demo") env.push({ name: "AGENT_V_DEMO_HOME", value: home, sensitive: false });
   if (cfg.api.enabled) env.push({ name: "SUPERVISOR_DASHBOARD_URL", value: `http://127.0.0.1:${cfg.api.port}/api/supervisor`, sensitive: false });
-  const providers = { ...((existing.providerInstances as Record<string, unknown>) ?? {}) };
-  for (const id of OTHER_PROVIDERS) providers[id] = { ...((providers[id] as object) ?? {}), driver: id, enabled: false };
-  // A provider id from an earlier name keeps its conversations; only the configured id stays enabled.
-  for (const id of LEGACY_PROVIDER_IDS) if (id !== cfg.t3.providerId && providers[id]) providers[id] = { ...(providers[id] as object), enabled: false };
-  providers[cfg.t3.providerId] = {
+  const mapping = existing.providerInstances;
+  if (!existing || typeof existing !== "object" || Array.isArray(existing) ||
+      (mapping !== undefined && (!mapping || typeof mapping !== "object" || Array.isArray(mapping)))) {
+    throw new RuntimeError("invalid T3 settings or providerInstances");
+  }
+  const providers = { ...(mapping as Record<string, unknown>) };
+  const entry = {
     driver: "acpRegistry", displayName: "Agent V", enabled: true,
     config: { source: "local", commandPath: cfg.node, commandArgs: engineArgs },
     environment: env,
   };
-  return {
-    ...existing,
-    enableProviderUpdateChecks: false, continueThreadsAfterServerUpdate: false, keepAwakeWhileAgentsWork: false,
-    enableAgentBrowserAccess: false, guestSharingEnabled: false, linkedEnvironmentsEnabled: false,
-    requireConnectDeviceApproval: true, defaultAutoPull: false, defaultRuntimeMode: "approval-required",
-    backgroundActivityProfile: "battery-saver",
-    textGenerationModelSelection: { instanceId: cfg.t3.providerId, model: "default" },
-    providerInstances: providers,
-  };
+  if (Object.hasOwn(providers, cfg.t3.providerId) && !isDeepStrictEqual(providers[cfg.t3.providerId], entry)) {
+    throw new RuntimeError("T3 provider id is occupied; select a fresh --t3-provider-id");
+  }
+  return { ...existing, providerInstances: { ...providers, [cfg.t3.providerId]: entry } };
 }
 
-/** Problems that would let T3 talk to another provider or a model outside Agent V. */
 export function t3SettingsProblems(settings: Record<string, unknown>, providerId: string): string[] {
-  const out: string[] = [];
-  const providers = (settings.providerInstances ?? {}) as Record<string, { enabled?: boolean }>;
-  for (const [id, p] of Object.entries(providers)) if (id !== providerId && p?.enabled !== false) out.push(`T3 provider ${id} is enabled`);
-  if (!providers[providerId] || providers[providerId].enabled === false) out.push("the Agent V provider is not enabled in T3");
-  const tg = settings.textGenerationModelSelection as { instanceId?: string } | undefined;
-  if (tg?.instanceId !== providerId) out.push("T3 title generation does not use Agent V (it would run another provider's model)");
-  return out;
+  const providers = settings.providerInstances as Record<string, { enabled?: boolean; driver?: string }> | undefined;
+  const entry = providers?.[providerId];
+  return entry?.enabled === true && entry.driver === "acpRegistry" ? [] : ["the Agent V provider is missing or disabled in T3"];
 }
 
 export function writeT3Settings(home: string, cfg: RuntimeConfig): void {
@@ -315,7 +303,8 @@ export function writeT3Settings(home: string, cfg: RuntimeConfig): void {
   mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
   let existing: Record<string, unknown> = {};
   if (existsSync(f)) { try { existing = JSON.parse(readFileSync(f, "utf8")); } catch { throw new RuntimeError(`${f} is not valid JSON; fix or remove it`); } }
-  writeFileSync(f, JSON.stringify(t3Settings(home, cfg, existing), null, 2) + "\n", { mode: 0o600 });
+  const merged = t3Settings(home, cfg, existing);
+  if (!isDeepStrictEqual(existing, merged)) writeJson(f, merged);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

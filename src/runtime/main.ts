@@ -186,7 +186,7 @@ async function setup(args: string[]): Promise<void> {
     }
     warmAgentServer(cfg);
   }
-  if (cfg.t3.enabled) { writeT3Settings(home, cfg); out("  T3 Code settings: Agent V is the only enabled provider and handles title generation"); }
+  if (cfg.t3.enabled) { writeT3Settings(home, cfg); out("  T3 Code settings: Agent V provider configured"); }
   writePlists(home, cfg);
   out("  background services: defined (launchd user agents; nothing is started yet)");
   if (cfg.autostart) out(`  autostart at login: enabled (${enableAutostart(home, cfg).length} user LaunchAgents)`);
@@ -334,7 +334,7 @@ async function doctor(home: string, afterSetup = false): Promise<void> {
     existsSync(t3Binary(home, cfg)) ? ok(`T3 Code ${cfg.t3.version}`) : bad("T3 Code is not installed (agent-v setup)");
     const f = runtimePaths(home, cfg.t3.home).t3Settings;
     const pr = existsSync(f) ? t3SettingsProblems(JSON.parse(readFileSync(f, "utf8")), cfg.t3.providerId) : ["T3 settings are missing (agent-v setup)"];
-    pr.length ? pr.forEach(bad) : ok("T3 Code: Agent V is the only provider (no other vendor's model is reachable from T3)");
+    pr.length ? pr.forEach(bad) : ok("T3 Code: Agent V provider enabled");
   }
   for (const s of enabledServices(cfg)) {
     const p = plistPath(home, cfg, s);

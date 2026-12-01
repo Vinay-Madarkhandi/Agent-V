@@ -113,28 +113,19 @@ describe("adopting an existing T3 home", () => {
 });
 
 describe("T3 Code settings", () => {
-  it("enable only Agent V, route title generation to it, and keep the engineer's other settings", () => {
-    const s = t3Settings(home, cfg(), { theme: "dark", providerInstances: { codex: { driver: "codex", enabled: true } } });
-    expect(s.theme).toBe("dark");
-    expect(t3SettingsProblems(s, "agentV")).toEqual([]);
-    const p = (s.providerInstances as Record<string, { enabled: boolean; displayName?: string; environment?: { name: string; value: string }[] }>);
-    expect(p.agentV).toMatchObject({ enabled: true, displayName: "Agent V" });
-    expect(p.codex.enabled).toBe(false);
-    expect(p.agentV.environment!.find((e) => e.name === "AGENT_V_HOME")!.value).toBe(home);
-    expect(JSON.stringify(s)).not.toMatch(/sk-ant|oauth/i);
-  });
-
-  it("keeps an adopted installation's provider id (and its conversations) instead of renaming it", () => {
-    const existing = { providerInstances: { engineeringSupervisor: { driver: "acpRegistry", enabled: true } } };
-    const adopted = t3Settings(home, cfg({ t3: { ...cfg().t3, providerId: "engineeringSupervisor" } }), existing);
-    expect(t3SettingsProblems(adopted, "engineeringSupervisor")).toEqual([]);
-    const fresh = t3Settings(home, cfg(), existing);
-    expect((fresh.providerInstances as Record<string, { enabled: boolean }>).engineeringSupervisor.enabled).toBe(false);
-  });
-
-  it("reports any setting that would let T3 reach another provider's model", () => {
-    expect(t3SettingsProblems({ providerInstances: { agentV: { enabled: true }, cursor: { enabled: true } }, textGenerationModelSelection: { instanceId: "codex" } }, "agentV"))
-      .toEqual(["T3 provider cursor is enabled", "T3 title generation does not use Agent V (it would run another provider's model)"]);
+  it("adds one provider without changing shared accounts, routing or preferences", () => {
+    const existing = {
+      theme: "dark", linkedEnvironmentsEnabled: true, enableAgentBrowserAccess: true,
+      textGenerationModelSelection: { instanceId: "work", model: "custom" },
+      providerInstances: { work: { driver: "codex" }, personal: { driver: "codex" }, ag: { driver: "antigravity" } },
+    };
+    const merged = t3Settings(home, cfg(), existing);
+    const { agentV, ...others } = merged.providerInstances as Record<string, unknown>;
+    expect(agentV).toMatchObject({ enabled: true, driver: "acpRegistry" });
+    expect({ ...merged, providerInstances: others }).toEqual(existing);
+    expect(t3Settings(home, cfg(), merged)).toEqual(merged);
+    expect(t3SettingsProblems(merged, "agentV")).toEqual([]);
+    expect(() => t3Settings(home, cfg({ t3: { ...cfg().t3, providerId: "work" } }), existing)).toThrow(/occupied/);
   });
 
   it("launch the zero-quota demo engine only when the installation is configured for it", () => {
