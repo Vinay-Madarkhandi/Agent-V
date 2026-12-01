@@ -14,7 +14,7 @@ For folder memory inside an existing shared T3 installation, follow [native work
 | Environment | Minimal: no provider CLIs on T3's own `PATH`; telemetry off |
 | Settings | Written by `agent-v setup`/`start` and checked by `agent-v doctor`. Your other T3 settings are preserved. |
 
-Setup adds a local ACP provider with its own command and environment. Existing provider IDs, title generation, browser access, sharing, and linked environment settings are preserved. An occupied ID with different settings produces an error; choose a fresh `--t3-provider-id`.
+Setup adds a local ACP provider with its own command and environment. Existing provider IDs, title generation, browser access, sharing, and linked environment settings are preserved. Setup can update this installation's own provider after its configuration changes. An ID owned by another account or installation produces an error; choose a fresh `--t3-provider-id`.
 
 [`settings.example.json`](settings.example.json) shows the shape for reference; you do not need to copy it.
 

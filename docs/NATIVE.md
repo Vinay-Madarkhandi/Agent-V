@@ -45,6 +45,8 @@ A native agent runs with the permissions its host gives it. MCP exposes proposal
 
 ## Storage
 
+Proposals matching the project's known credential patterns are rejected before writing. Native memory validates status filters strictly and refuses malformed stored records.
+
 By default the companion writes `.agent-v/native-memory.json` under the canonical working folder. Exclude `.agent-v/` from version control in your projects. For external storage, prefix any command with the native option `--storage "/path/to/memory root"` or set `AGENT_V_NATIVE_STORAGE`. Use the same selection when reviewing. The external directory contains a separate SHA-256 namespace per canonical folder path. Symlink aliases of a folder share memory. Renaming a folder changes its identity.
 
 Concurrent writes take a kernel lock, replace the JSON atomically and sync the data. Use a local filesystem supporting advisory locks and atomic rename. The persistent lock file can remain after a crash. Closing the descriptor or exiting releases the lock. Copy the JSON for backup. Its folder identity is checked before use.
