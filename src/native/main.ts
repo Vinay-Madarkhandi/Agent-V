@@ -19,6 +19,7 @@ const usage = `agent-v native [--folder DIR|auto] [--storage DIR] [--user-memory
   mcp [--no-auto-dream]                               Serve native memory on stdin/stdout
   seed | dream | review [accept-all|dream]            Onboard, consolidate, or bulk review
   context [STATUS] [query] [offset]
+  graph [OPTIONS_JSON] | handoff GOAL [OPTIONS_JSON]
   propose TEXT EVIDENCE [OPTIONS_JSON] | accept ID | reject ID
   show ID | invalidate ID REASON | feedback ID useful|unhelpful|contradicted EVIDENCE
   checkpoint JSON | session ID | finish JSON`;
@@ -106,6 +107,8 @@ async function main(args: string[]) {
       return print(memory.review());
     }
     case "context": return print(memory.context(args[1], args[0], Number(args[2] ?? 0)));
+    case "graph": return print(memory.graph(args[0] ? JSON.parse(args[0]) : {}));
+    case "handoff": return print(memory.handoffBrief({ ...(args[1] ? JSON.parse(args[1]) : {}), goal: args[0] }));
     case "propose": return print(memory.propose(args[0], args[1], args[2] ? JSON.parse(args[2]) as ProposalOptions : {}));
     case "show": return print(memory.get(args[0]));
     case "invalidate": return print(memory.invalidate(args[0], args[1]));

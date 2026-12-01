@@ -1,7 +1,19 @@
-import { normalized, type Entry, type Kind, type Status } from "./model.ts";
-const stop = new Set("a an and are as at be by for from in is it of on or that the this to use with".split(" "));
-export const tokens = (s: string): string[] => (s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(t => !stop.has(t));
-export interface ContextOptions { limit?: number; budgetChars?: number; kind?: Kind }
+import { checkEntryStaleness } from "./guardrails.ts";
+import { defaultAuthority, defaultCategory, normalized, tokens, type Entry, type Kind, type Status } from "./model.ts";
+
+export { tokens };
+
+export interface ContextOptions {
+  limit?: number;
+  budgetChars?: number;
+  kind?: Kind;
+}
+
+export interface SelectExtras {
+  ftsScores?: Map<string, number>;
+  graphRelatedIds?: Set<string>;
+  folderPath?: string;
+}
 
 function lastActivityMs(entry: Entry): number {
   const times = [Date.parse(entry.created), ...entry.support.map(s => Date.parse(s.at)), ...entry.feedback.map(f => Date.parse(f.at))].filter(Number.isFinite);
@@ -14,18 +26,24 @@ export function salience(entry: Entry, nowMs = Date.now()): { factor: number; ag
   const useful = entry.feedback.filter(f => f.outcome === "useful").length;
   const unhelpful = entry.feedback.filter(f => f.outcome === "unhelpful").length;
   const supportBoost = 1 + 0.15 * Math.log2(Math.max(1, entry.support.length));
-  const signal = Math.max(0.25, supportBoost + 0.15 * useful - 0.25 * unhelpful);
+  const qualityPenalty = entry.evaluation?.flags.includes("low_specificity") ? 0.75 : 1;
+  const signal = Math.max(0.25, (supportBoost + 0.15 * useful - 0.25 * unhelpful) * qualityPenalty);
   return { factor: recency * signal, ageDays };
 }
 
-export function select(entries: Entry[], query: string, status: Status, offset: number, options: ContextOptions = {}) {
+export function select(entries: Entry[], query: string, status: Status, offset: number, options: ContextOptions = {}, extras: SelectExtras = {}) {
   const limit = options.limit ?? 10, budget = options.budgetChars ?? 6000;
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 || !Number.isSafeInteger(budget) || budget < 256 || budget > 32000) throw new Error("invalid context budget or limit");
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 || !Number.isSafeInteger(budget) || budget < 256 || budget > 32000) {
+    throw new Error("invalid context budget or limit");
+  }
   if (options.kind !== undefined && !["semantic", "episodic", "procedural"].includes(options.kind)) throw new Error("invalid memory kind");
   const nowMs = Date.now();
   const terms = [...new Set(tokens(query))];
   const docs = entries.filter(e => e.status === status && (!options.kind || e.kind === options.kind));
-  const corpus = docs.map(entry => ({ entry, terms: tokens(`${entry.text} ${entry.key ?? ""} ${entry.tags.join(" ")} ${entry.evidence}`) }));
+  const corpus = docs.map(entry => ({
+    entry,
+    terms: tokens(`${entry.text} ${entry.key ?? ""} ${entry.category ?? ""} ${entry.tags.join(" ")} ${entry.evidence} ${(entry.files ?? []).join(" ")}`),
+  }));
   const avg = corpus.reduce((sum, d) => sum + d.terms.length, 0) / Math.max(1, corpus.length);
   const df = new Map(terms.map(term => [term, corpus.filter(d => d.terms.includes(term)).length]));
 
@@ -61,6 +79,7 @@ export function select(entries: Entry[], query: string, status: Status, offset: 
   }
 
   const excluded: { id: string; reason: string }[] = [];
+  const staleWarnings: { id: string; reasons: string[] }[] = [];
   const ranked = corpus.flatMap(({ entry, terms: doc }) => {
     if (status === "accepted") {
       const reason = entry.expiresAt && Date.parse(entry.expiresAt) <= nowMs ? "expired" :
@@ -70,21 +89,46 @@ export function select(entries: Entry[], query: string, status: Status, offset: 
       if (reason) { excluded.push({ id: entry.id, reason }); return []; }
     }
     const matches = terms.filter(t => doc.includes(t));
-    if (terms.length && !matches.length && (entry.priority !== "important" || status !== "accepted")) return [];
+    const ftsRank = extras.ftsScores?.get(entry.id);
+    const graphNeighbor = extras.graphRelatedIds?.has(entry.id) ?? false;
+    if (terms.length && !matches.length && ftsRank === undefined && !graphNeighbor && (entry.priority !== "important" || status !== "accepted")) {
+      return [];
+    }
+
     const bm25 = matches.reduce((sum, term) => {
       const tf = doc.filter(t => t === term).length;
       const idf = Math.log(1 + (corpus.length - (df.get(term) ?? 0) + 0.5) / ((df.get(term) ?? 0) + 0.5));
       return sum + idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * doc.length / Math.max(1, avg)));
     }, 0);
+    const directScore = Math.max(bm25, ftsRank ?? 0);
+    const effectiveBm25 = directScore > 0 ? directScore : (graphNeighbor ? 0.35 : 0);
     const { factor, ageDays } = salience(entry, nowMs);
-    const score = terms.length ? (matches.length ? bm25 * factor : 0.01 * factor) : factor;
+    const stale = extras.folderPath ? checkEntryStaleness(entry, extras.folderPath) : [];
+    if (stale.length) staleWarnings.push({ id: entry.id, reasons: stale });
+    const staleMultiplier = stale.length ? 0.6 : 1;
+    const score = (terms.length ? (effectiveBm25 > 0 ? effectiveBm25 * factor : 0.01 * factor) : factor) * staleMultiplier;
+
+    const matchLabel = matches.length
+      ? `matched: ${matches.slice(0, 8).join(", ")}`
+      : ftsRank !== undefined
+        ? "matched: stemmed FTS5 index"
+        : graphNeighbor
+          ? "graph-linked context"
+          : "important context";
     const reasons = [
       entry.priority === "important" ? "explicitly important" : "normal priority",
-      terms.length ? `matched: ${matches.slice(0, 8).join(", ") || "important context"}` : (ageDays < 1 ? "recent context" : "salient context"),
-      `${entry.scope} scope`, `${entry.kind} memory`,
+      terms.length ? matchLabel : (ageDays < 1 ? "recent context" : "salient context"),
+      `${entry.scope} scope`,
+      `${entry.kind} memory`,
+      ...(stale.length ? stale.map(s => `STALE (${s})`) : []),
     ];
     return [{ entry, score, reasons }];
-  }).sort((a, b) => Number(b.entry.priority === "important") - Number(a.entry.priority === "important") || b.score - a.score || b.entry.created.localeCompare(a.entry.created) || a.entry.id.localeCompare(b.entry.id));
+  }).sort((a, b) =>
+    Number(b.entry.priority === "important") - Number(a.entry.priority === "important") ||
+    b.score - a.score ||
+    b.entry.created.localeCompare(a.entry.created) ||
+    a.entry.id.localeCompare(b.entry.id),
+  );
 
   let used = 0, cursor = offset, importantOmittedCount = 0;
   const chosen: ReturnType<typeof view>[] = [], explanations: { id: string; score: number; reasons: string[] }[] = [];
@@ -92,22 +136,43 @@ export function select(entries: Entry[], query: string, status: Status, offset: 
     const r = ranked[cursor], entry = view(r.entry), size = JSON.stringify(entry).length;
     if (used + size > budget) {
       if (entry.priority === "important") importantOmittedCount++;
-      excluded.push({ id: entry.id, reason: "context character budget; retrieve individually" }); continue;
+      excluded.push({ id: entry.id, reason: "context character budget; retrieve individually" });
+      continue;
     }
-    chosen.push(entry); used += size;
+    chosen.push(entry);
+    used += size;
     explanations.push({ id: entry.id, score: Number(r.score.toFixed(4)), reasons: r.reasons });
   }
-  return { total: ranked.length, entries: chosen, explanations, conflicts, conflictCount: allConflicts.length,
-    overrides: overrides.slice(0, 20), excluded: excluded.slice(0, 20), excludedCount: excluded.length,
-    budget: { limitChars: budget, usedChars: used, importantOmittedCount }, nextOffset: cursor < ranked.length ? cursor : null };
+  return {
+    total: ranked.length,
+    entries: chosen,
+    explanations,
+    conflicts,
+    conflictCount: allConflicts.length,
+    overrides: overrides.slice(0, 20),
+    excluded: excluded.slice(0, 20),
+    excludedCount: excluded.length,
+    ...(staleWarnings.length ? { staleWarnings: staleWarnings.slice(0, 20) } : {}),
+    budget: { limitChars: budget, usedChars: used, importantOmittedCount },
+    nextOffset: cursor < ranked.length ? cursor : null,
+  };
 }
+
 /** A compact projection; the durable evidence history remains in the store. */
 export function view(entry: Entry) {
   const { support, feedback, ...record } = entry;
-  return { ...record, origin: entry.origin ?? "observed", supportCount: support.length,
-    sourceSessions: [...new Set(support.flatMap(s => s.sessionId ? [s.sessionId] : []))].slice(-5), feedbackCounts: {
+  return {
+    ...record,
+    category: entry.category ?? defaultCategory(entry.kind),
+    authority: defaultAuthority(entry),
+    origin: entry.origin ?? "observed",
+    supportCount: support.length,
+    sourceSessions: [...new Set(support.flatMap(s => s.sessionId ? [s.sessionId] : []))].slice(-5),
+    feedbackCounts: {
       useful: feedback.filter(f => f.outcome === "useful").length,
       unhelpful: feedback.filter(f => f.outcome === "unhelpful").length,
       contradicted: feedback.filter(f => f.outcome === "contradicted").length,
-    }, needsReview: feedback.some(f => f.outcome === "contradicted") };
+    },
+    needsReview: feedback.some(f => f.outcome === "contradicted") || (entry.contradicts?.length ?? 0) > 0,
+  };
 }
