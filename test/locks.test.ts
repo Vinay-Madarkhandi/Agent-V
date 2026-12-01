@@ -11,7 +11,7 @@ import { sleep } from "../src/util/misc.ts";
 const LOCK_MODULE = new URL("../src/util/lock.ts", import.meta.url).pathname;
 const holderScript = (p: string) => `import { acquireFileLock } from ${JSON.stringify(LOCK_MODULE)}; acquireFileLock(${JSON.stringify(p)}, { purpose: "child" }); process.stdout.write("held\\n"); setInterval(() => {}, 1e9);`;
 
-describe.runIf(process.platform === "darwin")("REL-10 task ownership", () => {
+describe.runIf(["linux", "darwin", "freebsd"].includes(process.platform))("REL-10 task ownership", () => {
   it("only one holder at a time, also within one process; release makes it available again", () => {
     const p = join(mkdtempSync(join(tmpdir(), "sv-lock-")), "task.lock");
     const a = acquireFileLock(p, { purpose: "a" });
