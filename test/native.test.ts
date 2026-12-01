@@ -44,7 +44,7 @@ describe("native companion", () => {
     expect(replies.map(r => r.id)).toEqual([null, null, 1, 2, 3, 4, 5, 6, 7]);
     expect(replies[2].result.protocolVersion).toBe("2025-03-26");
     expect(replies[3].result.tools.map((t: { name: string }) => t.name)).toEqual([
-      "folder_context", "propose_learning", "memory_get", "memory_feedback", "checkpoint_session", "load_session", "finish_session", "seed_memory", "dream_memory", "memory_graph", "handoff_brief", "memory_review",
+      "folder_context", "propose_learning", "memory_get", "memory_feedback", "checkpoint_session", "load_session", "finish_session", "seed_memory", "dream_memory", "memory_graph", "handoff_brief", "experience_profile", "memory_review",
     ]);
     const record = JSON.parse(replies[4].result.content[0].text);
     expect(record.status).toBe("candidate");
