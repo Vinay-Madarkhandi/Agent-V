@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { sep } from "node:path";
-import { createInterface } from "node:readline";
+import { serveTools, type Tool, type Json } from "./stdio.ts";
 import type { SupervisorCommands } from "../commands/commands.ts";
 import { pendingDecisions, type PendingDecision } from "../commands/bindings.ts";
 import { paths, type ProjectConfig, type SupervisorConfig } from "../config.ts";
@@ -24,11 +24,6 @@ import { redact } from "../util/misc.ts";
 import { WAIT_GUIDANCE } from "../lifecycle.ts";
 
 export const MCP_SERVER_NAME = "agent-v";
-const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-
-type Json = Record<string, unknown>;
-interface Tool { name: string; description: string; inputSchema: Json; run: (args: Json) => Promise<string> | string }
-
 export interface McpDeps {
   cfg: SupervisorConfig;
   commands: SupervisorCommands;
@@ -216,34 +211,5 @@ export function agentVTools(d: McpDeps): Tool[] {
 
 /** Serve the tools over stdio until stdin closes. stdout carries the protocol only. */
 export async function serveMcpStdio(d: McpDeps, io: { input: NodeJS.ReadableStream; output: NodeJS.WritableStream } = { input: process.stdin, output: process.stdout }): Promise<void> {
-  const tools = agentVTools(d);
-  const send = (m: Json) => io.output.write(JSON.stringify(m) + "\n");
-  const rl = createInterface({ input: io.input });
-  for await (const line of rl) {
-    if (!line.trim()) continue;
-    let msg: { id?: number | string; method?: string; params?: Json };
-    try { msg = JSON.parse(line); } catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); continue; }
-    if (msg.id === undefined) continue; // notifications (initialized, cancelled, …)
-    const reply = (result: Json) => send({ jsonrpc: "2.0", id: msg.id, result });
-    const fail = (code: number, message: string) => send({ jsonrpc: "2.0", id: msg.id, error: { code, message } });
-    switch (msg.method) {
-      case "initialize": {
-        const asked = String(msg.params?.protocolVersion ?? "");
-        reply({ protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: MCP_SERVER_NAME, title: "Agent V", version: "1.0.0" },
-          instructions: "Agent V is the engineer's supervised engineering system. Submit engineering work to it (agent_v_submit_task) instead of editing the managed repository yourself, and follow it with agent_v_task_status. Decisions (plan approval, answers, artifact acceptance) are made only by the engineer in their terminal." });
-        break;
-      }
-      case "ping": reply({}); break;
-      case "tools/list": reply({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }); break;
-      case "tools/call": {
-        const t = tools.find((x) => x.name === msg.params?.name);
-        if (!t) { fail(-32602, `unknown tool ${String(msg.params?.name)}`); break; }
-        try { reply({ content: [{ type: "text", text: await t.run((msg.params?.arguments as Json) ?? {}) }] }); }
-        catch (e) { reply({ content: [{ type: "text", text: redact((e as Error).message) }], isError: true }); }
-        break;
-      }
-      default: fail(-32601, `method not found: ${msg.method}`);
-    }
-  }
+  return serveTools(agentVTools(d), MCP_SERVER_NAME, "Agent V is the engineer's supervised engineering system. Submit engineering work to it (agent_v_submit_task) instead of editing the managed repository yourself, and follow it with agent_v_task_status. Decisions (plan approval, answers, artifact acceptance) are made only by the engineer in their terminal.", io);
 }
-
