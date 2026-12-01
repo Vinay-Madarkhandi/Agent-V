@@ -51,4 +51,15 @@ Concurrent writes take a kernel lock, replace the JSON atomically and sync the d
 
 ## Validation scope
 
-Linux tests exercise concurrent writes, process death, retrieval across fresh processes, folder isolation, protocol requests and configuration preservation. Real Codex parsed session overrides and a trusted project config. Real Claude connected to the generated server using a temporary local registration. These checks used isolated client homes without a model call. The T3 settings merge was tested on fixtures. A live shared T3 thread, standalone Antigravity, and macOS native execution were not exercised in this Linux environment.
+Linux tests exercise concurrent writes, process death, retrieval across fresh processes, folder isolation, protocol requests and configuration preservation. Real Codex parsed session overrides and a trusted project config. An isolated Codex app-server also listed both native tools for an ephemeral thread opened in the configured folder. Real Claude connected to the generated server using a temporary local registration. These checks used isolated client homes without a model call. The T3 settings merge was tested on fixtures. A live shared T3 thread, standalone Antigravity, and macOS native execution were not exercised in this Linux environment.
+
+To reproduce the automated checks from the checkout with Node 24.16.0:
+
+```bash
+npm ci --ignore-scripts
+npm run typecheck
+npx vitest run test/native.test.ts test/locks.test.ts test/mcp.test.ts
+npx vitest run test/runtime.test.ts -t 'T3 Code settings'
+```
+
+The Codex and Claude client tests run when the corresponding executable is installed. The full `npm test` suite also exercises the managed macOS workflow.
