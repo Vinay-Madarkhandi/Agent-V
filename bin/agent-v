@@ -31,8 +31,9 @@ if [ "${1:-}" = native ]; then
   fi
   if command -v npm >/dev/null 2>&1; then
     RESOLVED_NODE="$(npm exec --quiet --yes --package=node@24.16.0 -- node -e 'process.stdout.write(process.execPath)' 2>/dev/null || true)"
-    if [ -n "$RESOLVED_NODE" ] && [ -x "$RESOLVED_NODE" ]; then
-      (mkdir -p "$CACHE_DIR" && printf '%s\n' "$RESOLVED_NODE" > "$CACHE_FILE") 2>/dev/null || true
+    if [ -n "$RESOLVED_NODE" ] && [ -x "$RESOLVED_NODE" ] && is_node24 "$RESOLVED_NODE"; then
+      # Cache atomically (temp file + mv) so concurrent first launches never read a partial path.
+      (mkdir -p "$CACHE_DIR" && TMP_CACHE="$(mktemp "$CACHE_DIR/.node-path.XXXXXX")" && printf '%s\n' "$RESOLVED_NODE" > "$TMP_CACHE" && mv -f "$TMP_CACHE" "$CACHE_FILE") 2>/dev/null || true
       exec "$RESOLVED_NODE" --no-warnings "$REPO/src/native/main.ts" "$@"
     fi
     exec npm exec --quiet --yes --package=node@24.16.0 -- "$SELF" native "$@"
