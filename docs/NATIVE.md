@@ -54,7 +54,9 @@ On the machine running the provider, either run `native setup codex` once (for g
 | `PostToolUseFailure` (`Bash`) | Records the failed command and the first line of its error. |
 | `Stop` | Throttled checkpoint: creates or updates the session checkpoint when there is new activity and at least 2 minutes have passed since the last one. |
 | `PreCompact` | Forced checkpoint before compaction. |
-| `SessionEnd` | Forced checkpoint, then finishes the session with an outcome, proposes recovery lessons and possible corrections, deletes the session's working buffer, and dreams if due. |
+| `SessionEnd` | Forced checkpoint, then finishes the session with an outcome, proposes recovery lessons and possible corrections, deletes the session's working buffer, writes a `working/<session>.ended` marker, and dreams if due. |
+
+**Ordering.** Checkpoint, tool-use recording and session-end work run under a per-session file lock (`working/<session>.lock`). Once `SessionEnd` has written the marker, late `Stop`, `PreCompact` and `PostToolUse` hooks for that session do nothing, so they cannot recreate its buffer or open a new active session. A later `SessionStart` or prompt for the same session id (a resume) clears the marker. Markers, locks and buffers older than 14 days are pruned.
 
 **Directives.** A saved directive is stored as a semantic memory with origin `human`, accepted immediately, and attributed to the session. Its category is `correction` if it contains `don't`, `do not`, `never`, `stop` or `instead`; otherwise `preference`. If acceptance fails, it stays a candidate and the reply says it needs review.
 

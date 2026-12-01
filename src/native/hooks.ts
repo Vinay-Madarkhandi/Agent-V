@@ -2,9 +2,11 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync 
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { formatExperience } from "./experience.ts";
+import { withFileLock } from "../util/lock.ts";
 import type { FolderMemory } from "./memory.ts";
 import {
-  appendWorking, clearWorking, readWorking, relPath, resolveProjectFolder, scrub, storeDirFor, summarize,
+  appendWorking, clearEnded, clearWorking, isEnded, lockPath, markEnded, readWorking, relPath, resolveProjectFolder, scrub, storeDirFor,
+  summarize,
   type WorkingRecord,
 } from "./working.ts";
 
@@ -47,11 +49,14 @@ export async function runHook(raw: string, opts: HookOptions = {}): Promise<stri
     storeDir = storeDirFor(folder, opts.storage);
     const sid = str(input.session_id) || "unknown";
     switch (event) {
-      case "PostToolUse": case "PostToolUseFailure": return void postToolUse(storeDir, folder, sid, input, event === "PostToolUseFailure");
+      case "PostToolUse": case "PostToolUseFailure":
+        return void locked(storeDir, sid, "record tool use", () => { if (!isEnded(storeDir, sid)) postToolUse(storeDir, folder, sid, input, event === "PostToolUseFailure"); });
       case "SessionStart": return await sessionStart(await openMemory(folder, opts), storeDir, sid, input);
       case "UserPromptSubmit": return await userPrompt(await openMemory(folder, opts), storeDir, sid, input);
-      case "Stop": return void checkpointNow(await openMemory(folder, opts), storeDir, sid, false);
-      case "PreCompact": return void checkpointNow(await openMemory(folder, opts), storeDir, sid, true);
+      case "Stop": case "PreCompact": {
+        const memory = await openMemory(folder, opts);
+        return void locked(storeDir, sid, "checkpoint session", () => { if (!isEnded(storeDir, sid)) checkpointNow(memory, storeDir, sid, event === "PreCompact"); });
+      }
       case "SessionEnd": return void sessionEnd(await openMemory(folder, opts), storeDir, sid);
       default: return undefined;
     }
@@ -60,6 +65,8 @@ export async function runHook(raw: string, opts: HookOptions = {}): Promise<stri
     return undefined;
   }
 }
+
+const locked = <T>(storeDir: string, sid: string, purpose: string, fn: () => T): T => withFileLock(lockPath(storeDir, sid), purpose, fn);
 
 const context = (event: string, additionalContext: string) =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } });
@@ -96,7 +103,11 @@ async function sessionStart(memory: FolderMemory, storeDir: string, sid: string,
     memLines.push(line); used += line.length + 1;
   }
   const lines = [...head, ...memLines, ...tail];
-  appendWorking(storeDir, sid, { type: "native", note: `session ${str(input.source) || "start"}` });
+  // A resumed session reuses its id: it is live again.
+  locked(storeDir, sid, "start session", () => {
+    clearEnded(storeDir, sid);
+    appendWorking(storeDir, sid, { type: "native", note: `session ${str(input.source) || "start"}` });
+  });
   return context("SessionStart", clip(lines.join("\n"), 3500));
 }
 
@@ -120,6 +131,7 @@ const SOFT_CORRECTION = /^\s*(no[,.! ]|wrong|that's not|that’s not|don't|do no
 async function userPrompt(memory: FolderMemory, storeDir: string, sid: string, input: Input) {
   const prompt = str(input.prompt);
   if (!prompt.trim()) return undefined;
+  clearEnded(storeDir, sid);
   const records = readWorking(storeDir, sid);
   const injected = new Set(records.filter(r => r.type === "injected").flatMap(r => r.ids ?? []));
   const out: string[] = [];
@@ -233,12 +245,20 @@ function reload(memory: FolderMemory, target?: { id: string; revision: number })
 }
 
 function sessionEnd(memory: FolderMemory, storeDir: string, sid: string) {
+  const ended = locked(storeDir, sid, "end session", () => endSessionLocked(memory, storeDir, sid));
+  pruneOld(storeDir);
+  if (ended) dreamIfDue(memory, storeDir, "SessionEnd");
+}
+
+/** Returns false when the session had nothing to record. */
+function endSessionLocked(memory: FolderMemory, storeDir: string, sid: string): boolean {
+  if (isEnded(storeDir, sid)) return false;
   const records = readWorking(storeDir, sid);
   try {
     const s = summarize(records);
-    if (!s.prompts && !s.editedFiles.length && !s.bashCount) return;
+    if (!s.prompts && !s.editedFiles.length && !s.bashCount) return false;
     const cp = checkpointNow(memory, storeDir, sid, true, records);
-    if (!cp) return;
+    if (!cp) return false;
     const { sessionId, revision } = cp;
 
     const v = s.verification;
@@ -270,20 +290,23 @@ function sessionEnd(memory: FolderMemory, storeDir: string, sid: string) {
     log(storeDir, "SessionEnd", error);
   } finally {
     try { clearWorking(storeDir, sid); } catch { /* best effort */ }
-    pruneOld(storeDir);
+    try { markEnded(storeDir, sid); } catch (error) { log(storeDir, "SessionEnd", error); }
   }
-  dreamIfDue(memory, storeDir, "SessionEnd");
+  return true;
 }
 
-/** Abandoned buffers (sessions that never ended cleanly) are dropped after two weeks. */
+/** Abandoned buffers, ended-session markers and their locks are dropped after two weeks. */
 function pruneOld(storeDir: string) {
-  try {
-    const dir = join(storeDir, "working");
-    for (const f of readdirSync(dir)) {
+  let files: string[];
+  const dir = join(storeDir, "working");
+  try { files = readdirSync(dir); } catch { return; }
+  for (const f of files) {
+    if (!/\.(jsonl|ended|lock)$/.test(f)) continue;
+    try {
       const p = join(dir, f);
       if (Date.now() - statSync(p).mtimeMs > 14 * 86_400_000) rmSync(p, { force: true });
-    }
-  } catch { /* nothing to prune */ }
+    } catch { /* raced with another prune */ }
+  }
 }
 
 export function readStdin(): string {

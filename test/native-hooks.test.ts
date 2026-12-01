@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderMemory } from "../src/native/memory.ts";
@@ -260,6 +260,53 @@ describe("in-process hooks", () => {
       expect(await say("Always use pnpm for installs")).toContain("Saved");
       expect(await say("always  use pnpm for installs") ?? "").not.toContain("Saved");
       expect(accepted()).toHaveLength(1);
+    });
+  });
+
+  describe("session end ordering", () => {
+    const workingDir = () => {
+      const root = readdirSync(store)[0];
+      return join(store, root, "working");
+    };
+    const files = () => { try { return readdirSync(workingDir()).sort(); } catch { return []; } };
+    const sessions = () => new FolderMemory(dir, store).context("", "accepted", 0, { limit: 1 }).sessions;
+    const work = async () => {
+      await h({ hook_event_name: "SessionStart", source: "startup" });
+      await say("add a widget");
+      await h({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: join(dir, "src/a.ts") } });
+    };
+
+    it("Stop, PreCompact and PostToolUse after SessionEnd do not recreate the buffer or open a session", async () => {
+      await work();
+      await h({ hook_event_name: "SessionEnd" });
+      expect(files()).toEqual(["sx.ended", "sx.lock"]);
+      const before = sessions();
+      expect(before.map(s => s.status)).toEqual(["completed"]);
+      await h({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "npm test" }, tool_response: { exit_code: 0 } });
+      await h({ hook_event_name: "PreCompact" });
+      await h({ hook_event_name: "Stop" });
+      expect(files()).toEqual(["sx.ended", "sx.lock"]);
+      expect(sessions()).toEqual(before);
+    });
+
+    it("a resumed session (SessionStart or a new prompt) is live again", async () => {
+      await work();
+      await h({ hook_event_name: "SessionEnd" });
+      await h({ hook_event_name: "SessionStart", source: "resume" });
+      expect(files()).toContain("sx.jsonl");
+      expect(files()).not.toContain("sx.ended");
+      await h({ hook_event_name: "SessionEnd" });
+      await say("one more thing");
+      expect(files()).not.toContain("sx.ended");
+    });
+
+    it("prunes stale markers, locks and buffers but keeps fresh ones", async () => {
+      await work();
+      await h({ hook_event_name: "SessionEnd" });
+      const old = new Date(Date.now() - 20 * 86_400_000);
+      for (const f of ["old.ended", "old.lock", "old.jsonl"]) { writeFileSync(join(workingDir(), f), ""); utimesSync(join(workingDir(), f), old, old); }
+      await h({ session_id: "other", hook_event_name: "SessionEnd" });
+      expect(files()).toEqual(["other.ended", "other.lock", "sx.ended", "sx.lock"]);
     });
   });
 });

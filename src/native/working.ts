@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { findSecret } from "../util/misc.ts";
@@ -49,6 +49,18 @@ export interface WorkingRecord {
 
 const safeId = (id: unknown) => (typeof id === "string" ? id : "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "unknown";
 export const workingPath = (storeDir: string, sessionId: unknown) => join(storeDir, "working", `${safeId(sessionId)}.jsonl`);
+
+/** Written by SessionEnd; late Stop/PreCompact/PostToolUse hooks for an ended session must not recreate its buffer. */
+export const endedPath = (storeDir: string, sessionId: unknown) => join(storeDir, "working", `${safeId(sessionId)}.ended`);
+/** Serializes checkpoint, append and session-end work for one session. */
+export const lockPath = (storeDir: string, sessionId: unknown) => join(storeDir, "working", `${safeId(sessionId)}.lock`);
+export const isEnded = (storeDir: string, sessionId: unknown) => existsSync(endedPath(storeDir, sessionId));
+export function markEnded(storeDir: string, sessionId: unknown): void {
+  const path = endedPath(storeDir, sessionId);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, String(Date.now()), { mode: 0o600 });
+}
+export const clearEnded = (storeDir: string, sessionId: unknown) => rmSync(endedPath(storeDir, sessionId), { force: true });
 
 /** Credentials are never stored: a secret-bearing string is replaced entirely. */
 export function scrub(value: unknown, max = 300): string {
