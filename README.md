@@ -21,15 +21,17 @@
 
 ## Native folder memory on Linux and macOS
 
-From the folder you want your agent to open, run one command from your Agent V checkout. With Node.js 24+ or npm (and util-linux `flock` on Linux), the native companion runs directly from source. With an older Node, it automatically obtains an isolated Node 24.16.0 runtime through npm. It needs no project dependency installation, Git repository, services or worker credentials.
+Plug Agent V once into Claude Code, Codex, and Antigravity—or launch per folder—with no daemon or sandbox required. With Node.js 24+ or npm (and util-linux `flock` on Linux), the native companion runs directly from source and stores readable `MEMORY.md` + `native-memory.json` files locally (in `.agent-v/`, `--storage ~/Desktop/Agent-V-Memory`, and `~/.agent-v/native/user-memory`). With an older Node, it automatically obtains an isolated Node 24.16.0 runtime through npm.
 
 ```bash
+# One-time global plug-in (auto-detects whichever folder you open)
+~/agent-v/bin/agent-v native setup all
+
+# Or launch / register a single folder
 ~/agent-v/bin/agent-v native codex
 ```
 
-Replace `codex` with `claude` to launch Claude Code, `codex-project` to register a trusted Codex project for an existing host such as T3, or `antigravity` to configure the current Antigravity workspace. For another stdio MCP client, use `native config PATH` to merge the server into its JSON configuration. The agent can retrieve reviewed knowledge and propose lessons backed by observations. Review candidates with `native context candidate` and record a decision with `native accept ID` or `native reject ID`.
-
-Native learning stores context on disk. Model weights stay with the provider. The companion runs with your OS permissions. A same-user agent can write decisions or edit the store. See [native setup, storage and shared T3](docs/NATIVE.md).
+Replace `codex` with `claude` to launch Claude Code, `codex-project` to register a trusted Codex project for an existing host such as T3, or `antigravity` to configure the current Antigravity workspace. Native mode supports `semantic`, `episodic`, and `procedural` memories, resumable session checkpoints, project seeding (`native seed`), automatic dreaming consolidation (`native dream`), and optional bulk curation (`native review`). See [native setup, storage and shared T3](docs/NATIVE.md).
 
 ## Managed engineering workflow
 
