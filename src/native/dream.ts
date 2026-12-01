@@ -121,9 +121,19 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
     if (contra > 0 || unhelpful > useful || activeContradiction) continue;
     if (entry.key && acceptedKeys.has(entry.key)) continue;
 
+    // High-impact rules (personal scope, explicit important priority, constraints/corrections, or flagged candidates)
+    // require explicit human confirmation and must not auto-promote during dreaming.
+    const highImpact =
+      entry.scope === "user" ||
+      entry.priority === "important" ||
+      entry.category === "constraint" ||
+      entry.category === "correction" ||
+      entry.evaluation?.needsHumanReview === true;
+    if (highImpact) continue;
+
     const fromSuccess = entry.support.some(s => s.sessionId && successSessions.has(s.sessionId));
     const uniqueSessions = new Set(entry.support.flatMap(s => s.sessionId ? [s.sessionId] : [])).size;
-    if (fromSuccess || uniqueSessions >= 2 || entry.support.length >= 2 || useful > unhelpful) {
+    if (fromSuccess || (uniqueSessions >= 2 && unhelpful === 0)) {
       entry.status = "accepted";
       entry.origin = fromSuccess ? "outcome" : "consolidated";
       entry.authority = fromSuccess ? "outcome-verified" : "consolidated";

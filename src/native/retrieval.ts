@@ -11,6 +11,7 @@ export interface ContextOptions {
 
 export interface SelectExtras {
   ftsScores?: Map<string, number>;
+  semanticScores?: Map<string, number>;
   graphRelatedIds?: Set<string>;
   folderPath?: string;
 }
@@ -42,7 +43,7 @@ export function select(entries: Entry[], query: string, status: Status, offset: 
   const docs = entries.filter(e => e.status === status && (!options.kind || e.kind === options.kind));
   const corpus = docs.map(entry => ({
     entry,
-    terms: tokens(`${entry.text} ${entry.key ?? ""} ${entry.category ?? ""} ${entry.tags.join(" ")} ${entry.evidence} ${(entry.files ?? []).join(" ")}`),
+    terms: tokens(`${entry.text} ${entry.key ?? ""} ${entry.category ?? ""} ${entry.tags.join(" ")} ${entry.evidence} ${(entry.files ?? []).join(" ")} ${entry.appliesWhen ?? ""} ${entry.notWhen ?? ""}`),
   }));
   const avg = corpus.reduce((sum, d) => sum + d.terms.length, 0) / Math.max(1, corpus.length);
   const df = new Map(terms.map(term => [term, corpus.filter(d => d.terms.includes(term)).length]));
@@ -90,8 +91,9 @@ export function select(entries: Entry[], query: string, status: Status, offset: 
     }
     const matches = terms.filter(t => doc.includes(t));
     const ftsRank = extras.ftsScores?.get(entry.id);
+    const semSim = extras.semanticScores?.get(entry.id);
     const graphNeighbor = extras.graphRelatedIds?.has(entry.id) ?? false;
-    if (terms.length && !matches.length && ftsRank === undefined && !graphNeighbor && (entry.priority !== "important" || status !== "accepted")) {
+    if (terms.length && !matches.length && ftsRank === undefined && semSim === undefined && !graphNeighbor && (entry.priority !== "important" || status !== "accepted")) {
       return [];
     }
 
@@ -100,27 +102,31 @@ export function select(entries: Entry[], query: string, status: Status, offset: 
       const idf = Math.log(1 + (corpus.length - (df.get(term) ?? 0) + 0.5) / ((df.get(term) ?? 0) + 0.5));
       return sum + idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * doc.length / Math.max(1, avg)));
     }, 0);
-    const directScore = Math.max(bm25, ftsRank ?? 0);
-    const effectiveBm25 = directScore > 0 ? directScore : (graphNeighbor ? 0.35 : 0);
+    const lexicalScore = Math.max(bm25, ftsRank ?? 0);
+    const semanticBoost = semSim !== undefined ? semSim * 0.85 : 0;
+    const directScore = lexicalScore > 0 ? lexicalScore + semanticBoost : semanticBoost;
+    const effectiveMatch = directScore > 0 ? directScore : (graphNeighbor ? 0.35 : 0);
     const { factor, ageDays } = salience(entry, nowMs);
-    const stale = extras.folderPath ? checkEntryStaleness(entry, extras.folderPath) : [];
-    if (stale.length) staleWarnings.push({ id: entry.id, reasons: stale });
-    const staleMultiplier = stale.length ? 0.6 : 1;
-    const score = (terms.length ? (effectiveBm25 > 0 ? effectiveBm25 * factor : 0.01 * factor) : factor) * staleMultiplier;
+    const stale = extras.folderPath ? checkEntryStaleness(entry, extras.folderPath) : { reasons: [], missingCount: 0, modifiedCount: 0 };
+    if (stale.reasons.length) staleWarnings.push({ id: entry.id, reasons: stale.reasons });
+    const staleMultiplier = stale.missingCount > 0 ? 0.6 : (stale.modifiedCount > 0 ? 0.8 : 1);
+    const score = (terms.length ? (effectiveMatch > 0 ? effectiveMatch * factor : 0.01 * factor) : factor) * staleMultiplier;
 
     const matchLabel = matches.length
       ? `matched: ${matches.slice(0, 8).join(", ")}`
       : ftsRank !== undefined
         ? "matched: stemmed FTS5 index"
-        : graphNeighbor
-          ? "graph-linked context"
-          : "important context";
+        : semSim !== undefined
+          ? `matched: semantic similarity (${semSim.toFixed(2)})`
+          : graphNeighbor
+            ? "graph-linked context"
+            : "important context";
     const reasons = [
       entry.priority === "important" ? "explicitly important" : "normal priority",
       terms.length ? matchLabel : (ageDays < 1 ? "recent context" : "salient context"),
       `${entry.scope} scope`,
       `${entry.kind} memory`,
-      ...(stale.length ? stale.map(s => `STALE (${s})`) : []),
+      ...(stale.reasons.length ? stale.reasons.map(s => `STALE (${s})`) : []),
     ];
     return [{ entry, score, reasons }];
   }).sort((a, b) =>
@@ -134,10 +140,15 @@ export function select(entries: Entry[], query: string, status: Status, offset: 
   const chosen: ReturnType<typeof view>[] = [], explanations: { id: string; score: number; reasons: string[] }[] = [];
   for (; cursor < ranked.length && chosen.length < limit; cursor++) {
     const r = ranked[cursor], entry = view(r.entry), size = JSON.stringify(entry).length;
-    if (used + size > budget) {
+    if (size > budget) {
       if (entry.priority === "important") importantOmittedCount++;
-      excluded.push({ id: entry.id, reason: "context character budget; retrieve individually" });
+      excluded.push({ id: entry.id, reason: "exceeds context character budget; retrieve individually" });
       continue;
+    }
+    if (used + size > budget) {
+      excluded.push({ id: entry.id, reason: "context character budget; page via nextOffset" });
+      importantOmittedCount += ranked.slice(cursor).filter(x => x.entry.priority === "important").length;
+      break;
     }
     chosen.push(entry);
     used += size;

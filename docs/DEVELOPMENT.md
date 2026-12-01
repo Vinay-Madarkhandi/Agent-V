@@ -30,8 +30,8 @@ SUPERVISOR_IT=1 npm test       # ~12–14 minutes; keep the machine awake (caffe
 
 | Path | Contents |
 |---|---|
-| `src/` | The implementation (see [ARCHITECTURE.md](ARCHITECTURE.md) §3) |
-| `test/` | Unit tests. `test/it/`: integration tests, plus their harness, fixtures and drivers. `test/fake-acp-agent.ts`: the scripted worker and learner. |
+| `src/` | The implementation (see [ARCHITECTURE.md](ARCHITECTURE.md) §3); `src/native/` contains the cross-platform native folder memory companion ([NATIVE.md](NATIVE.md)) |
+| `test/` | Unit tests including `test/native-memory.test.ts` and `test/native.test.ts`. `test/it/`: integration tests, plus their harness, fixtures and drivers. `test/fake-acp-agent.ts`: the scripted worker and learner. |
 | `fixtures/` | A small Spring Boot project used by the integration tests |
 | `examples/` | Sanitized config, held-out config, a project spec, a challenge, the zero-quota demo |
 | `integrations/` | Optional T3 Code settings and the Agent Canvas dashboard patch |

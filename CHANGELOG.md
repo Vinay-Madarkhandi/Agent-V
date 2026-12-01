@@ -34,6 +34,10 @@
 - **The `agent-v` CLI:** the only surface for protected decisions.
 - **One state:** all three share the same tasks, journals and memory.
 
+### Native folder memory (Linux & macOS)
+- **Zero-daemon MCP companion (`agent-v native`):** Plugs into Claude Code, Codex, Antigravity, and T3 Code via one-command `setup all` (with cached Node 24 launcher startup, `--folder auto` git/project root resolution, T3 Codex `shadow` + Antigravity sync, and fenced `AGENTS.md`/`CLAUDE.md`/`GEMINI.md` workflow instructions).
+- **Hybrid SQLite FTS5 + local semantic vectors + knowledge graph:** Stores `native-memory.json`, `MEMORY.md`, and `native-memory.sqlite` with `semantic`/`episodic`/`procedural` entries, admission & short-directive contradiction guardrails, SHA-256 `fileDigests` staleness detection, `seed_memory`, anti-self-approval `dream_memory`, `memory_graph`, `checkpoint_session` with disjoint-lane conflict detection, and `handoff_brief` with fresh `verifier`/`reviewer` claim isolation.
+
 ### Repository
 - CI on macOS: typecheck, deterministic unit tests and the website build, with no credentials and actions pinned by SHA.
 - Issue and pull-request templates.

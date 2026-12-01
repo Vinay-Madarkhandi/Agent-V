@@ -2,7 +2,7 @@
 
 [T3 Code](https://github.com/pingdotgg/t3code) (MIT) is Agent V's browser interface. Agent V appears in T3 as a local ACP agent named **Agent V** (`agent-v acp`). T3 is **only a user interface**: Agent V re-checks every action under the task lock, whatever T3 sends. T3 is not part of this repository. `agent-v setup` installs the pinned release into Agent V's data directory and manages it as a background service.
 
-For folder memory inside an existing shared T3 installation, follow [native workspace registration](../../docs/NATIVE.md). The managed service below is a separate macOS installation.
+For folder memory inside an existing shared T3 installation, run `~/agent-v/bin/agent-v native setup all` (which registers T3 Codex `shadow` configs, T3 Antigravity providers, and fenced workflow rules) or follow [native workspace registration](../../docs/NATIVE.md). The managed service below is a separate macOS installation.
 
 ## Managed by agent-v (`agent-v setup --t3`)
 

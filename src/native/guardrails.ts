@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { jaccard } from "../util/misc.ts";
 import { normalized, tokens, type Entry, type Kind, type ProposalEvaluation, type ProposalOptions, type Scope } from "./model.ts";
@@ -9,8 +10,26 @@ const NOISE_WORDS = new Set([
 ]);
 
 const GENERIC_EVIDENCE = new Set(["test", "observed", "note", "notes", "memory", "session", "agent", "chat", "none", "ok"]);
-const POLAR_NEG = /\b(?:never|do not|don't|avoid|disable|deprecated|stop using|must not|cannot|forbid)\b/i;
-const POLAR_POS = /\b(?:always|must|prefer|enable|require|use|default to)\b/i;
+const POLAR_NEG = /\b(?:never|do not|don't|dont|avoid|disable|disabled|deprecated|stop using|must not|cannot|can't|forbid|forbids|without)\b/i;
+const POLAR_POS = /\b(?:always|must|prefer|enable|enabled|require|requires|required|default to|only)\b/i;
+const POLARITY_FILLER = new Set([
+  "always", "never", "must", "should", "shall", "prefer", "avoid", "do", "not", "dont",
+  "cannot", "cant", "forbid", "forbids", "disable", "disabled", "enable", "enabled",
+  "stop", "please", "only", "require", "requires", "required", "without", "using", "used",
+]);
+
+function topicTokens(text: string): Set<string> {
+  return new Set(tokens(text).filter(t => !POLARITY_FILLER.has(t)));
+}
+
+function sameTopic(a: Set<string>, b: Set<string>): boolean {
+  if (!a.size || !b.size) return false;
+  if (jaccard(a, b) >= 0.5) return true;
+  let inter = 0;
+  for (const t of a) if (b.has(t)) inter++;
+  const minSize = Math.min(a.size, b.size);
+  return inter >= 1 && minSize <= 4 && inter / minSize >= 0.75;
+}
 
 export function projectSpecificTerms(text: string, folder?: string): string[] {
   const hits = new Set<string>();
@@ -80,7 +99,7 @@ export function checkProposalAdmission(
 
   const kind: Kind = options.kind ?? "semantic";
   const sameScopeLive = existingEntries.filter(e => e.scope === scope && (e.status === "accepted" || e.status === "candidate"));
-  const newSet = new Set(toks);
+  const newTopics = topicTokens(statement);
   const newNeg = POLAR_NEG.test(statement);
   const newPos = POLAR_POS.test(statement);
 
@@ -93,12 +112,12 @@ export function checkProposalAdmission(
       continue;
     }
     if (kind === existing.kind && kind !== "episodic") {
-      const oldSet = new Set(tokens(existing.text));
-      const sim = jaccard(newSet, oldSet);
+      const oldTopics = topicTokens(existing.text);
       const oldNeg = POLAR_NEG.test(existing.text);
       const oldPos = POLAR_POS.test(existing.text);
-      const oppositePolarity = (newNeg && oldPos && !oldNeg) || (oldNeg && newPos && !newNeg);
-      if (sim >= 0.55 && oppositePolarity) {
+      // Treat non-negated directives as affirmative when paired against explicit negation on the same topic.
+      const oppositePolarity = (newNeg && !newPos && !oldNeg) || (oldNeg && !oldPos && !newNeg) || (newNeg && oldPos && !oldNeg) || (oldNeg && newPos && !newNeg);
+      if (oppositePolarity && sameTopic(newTopics, oldTopics)) {
         contradictions.push(existing);
       }
     }
@@ -131,13 +150,56 @@ export function checkProposalAdmission(
   };
 }
 
-export function checkEntryStaleness(entry: Pick<Entry, "files">, folder: string): string[] {
-  if (!entry.files?.length || folder === "user") return [];
+const MAX_DIGEST_BYTES = 2 * 1024 * 1024;
+
+function hashRelativeFile(root: string, rel: string): string | undefined {
+  if (!rel || rel.startsWith("/") || rel.includes("..")) return undefined;
+  const abs = resolve(root, rel);
+  if (abs !== root && !abs.startsWith(root + "/")) return undefined;
+  if (!existsSync(abs)) return undefined;
+  try {
+    const st = lstatSync(abs);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_DIGEST_BYTES) return undefined;
+    return createHash("sha256").update(readFileSync(abs)).digest("hex").slice(0, 16);
+  } catch {
+    return undefined;
+  }
+}
+
+export function captureFileDigests(files: string[] | undefined, folder: string): Record<string, string> | undefined {
+  if (!files?.length || folder === "user") return undefined;
   const root = resolve(folder);
-  const missing: string[] = [];
+  const digests: Record<string, string> = {};
+  for (const rel of files) {
+    const hash = hashRelativeFile(root, rel);
+    if (hash) digests[rel] = hash;
+  }
+  return Object.keys(digests).length ? digests : undefined;
+}
+
+export function checkEntryStaleness(entry: Pick<Entry, "files" | "fileDigests">, folder: string): { reasons: string[]; missingCount: number; modifiedCount: number } {
+  if (!entry.files?.length || folder === "user") return { reasons: [], missingCount: 0, modifiedCount: 0 };
+  const root = resolve(folder);
+  const reasons: string[] = [];
+  let missingCount = 0;
+  let modifiedCount = 0;
   for (const rel of entry.files) {
     if (rel.startsWith("/") || rel.includes("..")) continue;
-    if (!existsSync(join(root, rel))) missing.push(`referenced file missing: ${rel}`);
+    const abs = resolve(root, rel);
+    if (abs !== root && !abs.startsWith(root + "/")) continue;
+    if (!existsSync(abs)) {
+      reasons.push(`referenced file missing: ${rel}`);
+      missingCount++;
+      continue;
+    }
+    const recorded = entry.fileDigests?.[rel];
+    if (recorded) {
+      const current = hashRelativeFile(root, rel);
+      if (current && current !== recorded) {
+        reasons.push(`referenced file modified: ${rel}`);
+        modifiedCount++;
+      }
+    }
   }
-  return missing;
+  return { reasons, missingCount, modifiedCount };
 }

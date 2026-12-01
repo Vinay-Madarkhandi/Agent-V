@@ -50,6 +50,7 @@ export interface Entry {
   appliesWhen?: string;
   notWhen?: string;
   files?: string[];
+  fileDigests?: Record<string, string>;
   expiresAt?: string;
   supersedes?: string;
   supersededBy?: string;
@@ -61,9 +62,14 @@ export interface Entry {
   feedback: { outcome: "useful" | "unhelpful" | "contradicted"; evidence: string; at: string }[];
 }
 
+export const HANDOFF_ROLES = ["builder", "verifier", "reviewer", "synthesizer", "planner"] as const;
+export type HandoffRole = typeof HANDOFF_ROLES[number];
+
 export interface SessionHandoff {
   fromAgent?: string;
   toAgent?: string;
+  role?: HandoffRole;
+  lane?: string;
   goal?: string;
   warnings?: string[];
   touchedFiles?: string[];

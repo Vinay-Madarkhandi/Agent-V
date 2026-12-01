@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite, readJson, writeJson } from "../util/fs.ts";
 import { withFileLock } from "../util/lock.ts";
 import { syncDatabase } from "./db.ts";
-import { checkProposalAdmission } from "./guardrails.ts";
+import { captureFileDigests, checkProposalAdmission } from "./guardrails.ts";
 import {
-  AUTHORITIES, CATEGORIES, KINDS, ORIGINS, STATUSES, defaultAuthority, defaultCategory, normalized,
+  AUTHORITIES, CATEGORIES, HANDOFF_ROLES, KINDS, ORIGINS, STATUSES, defaultAuthority, defaultCategory, normalized,
   type Document, type Entry, type ProposalOptions, type Scope, type Session,
 } from "./model.ts";
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === "string");
+const stringMap = (v: unknown): v is Record<string, string> => object(v) && Object.values(v).every(x => typeof x === "string");
 const date = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
 const optional = (v: unknown) => v === undefined || typeof v === "string";
 
@@ -24,6 +25,7 @@ const validEntry = (e: unknown, scope: Scope): e is Entry => object(e) && typeof
   strings(e.tags) && ["normal", "important"].includes(e.priority as string) &&
   optional(e.key) && optional(e.appliesWhen) && optional(e.notWhen) &&
   (e.files === undefined || strings(e.files)) &&
+  (e.fileDigests === undefined || stringMap(e.fileDigests)) &&
   optional(e.supersedes) && optional(e.supersededBy) &&
   (e.contradicts === undefined || strings(e.contradicts)) &&
   (e.dependsOn === undefined || strings(e.dependsOn)) &&
@@ -36,7 +38,9 @@ const validSession = (s: unknown): s is Session => object(s) && typeof s.id === 
   Number(s.revision) > 0 && typeof s.title === "string" && typeof s.summary === "string" && strings(s.nextSteps) &&
   date(s.updated) && ["active", "completed"].includes(s.status as string) && optional(s.completionHash) &&
   (s.outcome === undefined || ["success", "failure", "partial"].includes(s.outcome as string)) && (s.candidateIds === undefined || strings(s.candidateIds)) &&
-  (s.handoff === undefined || (object(s.handoff) && optional(s.handoff.fromAgent) && optional(s.handoff.toAgent) && optional(s.handoff.goal) &&
+  (s.handoff === undefined || (object(s.handoff) && optional(s.handoff.fromAgent) && optional(s.handoff.toAgent) &&
+    (s.handoff.role === undefined || HANDOFF_ROLES.includes(s.handoff.role as never)) &&
+    optional(s.handoff.lane) && optional(s.handoff.goal) &&
     (s.handoff.warnings === undefined || strings(s.handoff.warnings)) && (s.handoff.touchedFiles === undefined || strings(s.handoff.touchedFiles))));
 
 function renderEntryLine(e: Entry): string {
@@ -87,6 +91,7 @@ export class NativeStore {
   readonly directory: string;
   readonly identity: string;
   readonly scope: Scope;
+  private cached?: { key: string; data: Document };
   constructor(directory: string, identity: string, scope: Scope) {
     this.directory = directory;
     this.identity = identity;
@@ -95,7 +100,7 @@ export class NativeStore {
   exists(): boolean {
     return existsSync(join(this.directory, "native-memory.json"));
   }
-  read(): Document {
+  private readUncached(): Document {
     const raw = readJson<unknown>(join(this.directory, "native-memory.json"));
     if (raw === undefined) return { version: 2, folder: this.identity, entries: [], sessions: [] };
     if (!object(raw) || raw.folder !== this.identity || !Array.isArray(raw.entries)) throw new Error("unrecognized memory format or folder mismatch");
@@ -129,12 +134,37 @@ export class NativeStore {
     }
     return data as unknown as Document;
   }
+  read(): Document {
+    const file = join(this.directory, "native-memory.json");
+    try {
+      const st = statSync(file);
+      const key = `${st.ino}:${st.size}:${st.mtimeMs}`;
+      if (this.cached?.key === key) return this.cached.data;
+      const data = this.readUncached();
+      this.cached = { key, data };
+      return data;
+    } catch (e) {
+      this.cached = undefined;
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+        return { version: 2, folder: this.identity, entries: [], sessions: [] };
+      }
+      throw e;
+    }
+  }
   update<T>(fn: (data: Document) => T): T {
     return withFileLock(join(this.directory, "native-memory.lock"), "update native memory", () => {
-      const data = this.read(), result = fn(data);
-      writeJson(join(this.directory, "native-memory.json"), data);
+      this.cached = undefined;
+      const data = this.readUncached(), result = fn(data);
+      const file = join(this.directory, "native-memory.json");
+      writeJson(file, data);
       atomicWrite(join(this.directory, "MEMORY.md"), renderMarkdown(data, this.scope));
       syncDatabase(this.directory, data);
+      try {
+        const st = statSync(file);
+        this.cached = { key: `${st.ino}:${st.size}:${st.mtimeMs}`, data };
+      } catch {
+        this.cached = undefined;
+      }
       return result;
     });
   }
@@ -149,7 +179,11 @@ export class NativeStore {
           !previous.support.some(s => normalized(s.evidence) === normalized(evidence) && s.sessionId === options.sessionId)) {
         previous.support.push({ evidence, at: now, ...(options.sessionId ? { sessionId: options.sessionId } : {}) });
       }
-      if (options.files?.length) previous.files = [...new Set([...(previous.files ?? []), ...options.files])];
+      if (options.files?.length) {
+        previous.files = [...new Set([...(previous.files ?? []), ...options.files])];
+        const digests = captureFileDigests(previous.files, data.folder);
+        if (digests) previous.fileDigests = { ...(previous.fileDigests ?? {}), ...digests };
+      }
       if (options.dependsOn?.length) previous.dependsOn = [...new Set([...(previous.dependsOn ?? []), ...options.dependsOn])];
       previous.evaluation = {
         decision: "consolidated",
@@ -169,6 +203,7 @@ export class NativeStore {
 
     const admission = checkProposalAdmission(content, evidence, options, this.scope, data.folder, data.entries);
     const contradictIds = admission.contradictions.map(c => c.id);
+    const fileDigests = captureFileDigests(options.files, data.folder);
     const entry: Entry = {
       id: randomUUID(),
       text: content,
@@ -189,6 +224,7 @@ export class NativeStore {
       ...(options.appliesWhen ? { appliesWhen: options.appliesWhen } : {}),
       ...(options.notWhen ? { notWhen: options.notWhen } : {}),
       ...(options.files?.length ? { files: options.files } : {}),
+      ...(fileDigests ? { fileDigests } : {}),
       ...(options.expiresAt ? { expiresAt: options.expiresAt } : {}),
       ...(options.supersedes ? { supersedes: options.supersedes } : {}),
       ...(options.dependsOn?.length ? { dependsOn: options.dependsOn } : {}),

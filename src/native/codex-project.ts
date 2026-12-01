@@ -14,6 +14,51 @@ if not isinstance(servers, dict):
 print(json.dumps(servers.get(sys.argv[1]), default=str))
 `;
 
+function replaceTomlServerSection(original: string, id: string, server: { command: string; args: string[] }): string | undefined {
+  const lines = original.split(/\r?\n/);
+  const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const headerRe = new RegExp(`^\\s*\\[\\s*mcp_servers\\.(?:${escapedId}|"${escapedId}"|'${escapedId}')\\s*\\]\\s*(?:#.*)?$`);
+  const anyTableRe = /^\s*\[.*\]\s*(?:#.*)?$/;
+  const start = lines.findIndex(line => headerRe.test(line));
+  if (start < 0) return undefined;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (anyTableRe.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  const section = lines.slice(start, end);
+  const cmdLine = `command = ${JSON.stringify(server.command)}`;
+  const argsLine = `args = ${JSON.stringify(server.args)}`;
+  let replacedCmd = false;
+  let replacedArgs = false;
+  const updatedSection: string[] = [];
+  for (let i = 0; i < section.length; i++) {
+    const line = section[i];
+    if (!replacedCmd && /^\s*command\s*=/.test(line)) {
+      updatedSection.push(cmdLine);
+      replacedCmd = true;
+      continue;
+    }
+    if (!replacedArgs && /^\s*args\s*=/.test(line)) {
+      updatedSection.push(argsLine);
+      replacedArgs = true;
+      // Consume multi-line array continuation if args spans lines.
+      let depth = (line.match(/\[/g)?.length ?? 0) - (line.match(/\]/g)?.length ?? 0);
+      while (depth > 0 && i + 1 < section.length) {
+        i++;
+        depth += (section[i].match(/\[/g)?.length ?? 0) - (section[i].match(/\]/g)?.length ?? 0);
+      }
+      continue;
+    }
+    updatedSection.push(line);
+  }
+  if (!replacedCmd) updatedSection.splice(1, 0, cmdLine);
+  if (!replacedArgs) updatedSection.splice(replacedCmd ? 2 : 2, 0, argsLine);
+  return [...lines.slice(0, start), ...updatedSection, ...lines.slice(end)].join("\n");
+}
+
 export function registerCodexToml(file: string, id: string, server: { command: string; args: string[] }): string {
   const block = `[mcp_servers.${id}]\ncommand = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}\n`;
   return withFileLock(file + ".agent-v.lock", "configure Codex project", () => {
@@ -29,9 +74,8 @@ export function registerCodexToml(file: string, id: string, server: { command: s
       if (entry !== null) {
         if (entry?.command === server.command && JSON.stringify(entry.args) === JSON.stringify(server.args)) return file;
         if (!isNativeServer(entry)) throw new Error("Codex MCP server name already in use");
-        const previous = `[mcp_servers.${id}]\ncommand = ${JSON.stringify(entry.command)}\nargs = ${JSON.stringify(entry.args)}\n`;
-        if (!original.includes(previous)) throw new Error("Agent V's project table was reformatted; update its command and args manually");
-        const updated = original.replace(previous, block);
+        const updated = replaceTomlServerSection(original, id, server);
+        if (!updated) throw new Error("Agent V's project table could not be located; update its command and args manually");
         const checked = parse(updated);
         if (checked?.command !== server.command || JSON.stringify(checked.args) !== JSON.stringify(server.args)) throw new Error("could not validate the updated Agent V table");
         if (!lstatSync(file).isFile()) throw new Error("expected a regular project config file");

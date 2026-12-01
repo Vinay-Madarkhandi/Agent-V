@@ -21,17 +21,17 @@
 
 ## Native folder memory on Linux and macOS
 
-Plug Agent V once into Claude Code, Codex, and Antigravity—or launch per folder—with no daemon or sandbox required. With Node.js 24+ or npm (and util-linux `flock` on Linux), the native companion runs directly from source and stores readable `MEMORY.md` + `native-memory.json` + indexed `native-memory.sqlite` (FTS5 + knowledge graph) files locally (in `.agent-v/`, `--storage ~/Desktop/Agent-V-Memory`, and `~/.agent-v/native/user-memory`). With an older Node, it automatically obtains an isolated Node 24.16.0 runtime through npm.
+Plug Agent V once into Claude Code, Codex, and Antigravity—or launch per folder—with no daemon or sandbox required. With Node.js 24+ or npm (and util-linux `flock` on Linux), the native companion runs directly from source (caching the Node 24 launcher path for sub-second startup) and stores readable `MEMORY.md` + `native-memory.json` + indexed `native-memory.sqlite` (FTS5 + local semantic vectors + knowledge graph) files locally (in `.agent-v/`, `--storage ~/Desktop/Agent-V-Memory`, and `~/.agent-v/native/user-memory`). With an older Node, it automatically obtains an isolated Node 24.16.0 runtime through npm.
 
 ```bash
-# One-time global plug-in (auto-detects whichever folder you open)
+# One-time global plug-in (auto-detects project roots and writes fenced workflow rules)
 ~/agent-v/bin/agent-v native setup all
 
 # Or launch / register a single folder
 ~/agent-v/bin/agent-v native codex
 ```
 
-Replace `codex` with `claude` to launch Claude Code, `codex-project` to register a trusted Codex project for an existing host such as T3, or `antigravity` to configure the current Antigravity workspace. Native mode supports `semantic`, `episodic`, and `procedural` memories with admission guardrails, contradiction detection, resumable session checkpoints and cross-agent `handoff_brief`, project seeding (`native seed`), automatic dreaming consolidation (`native dream`), knowledge-graph queries (`native graph`), and optional bulk curation (`native review`). See [native setup, storage and shared T3](docs/NATIVE.md).
+Replace `codex` with `claude` to launch Claude Code, `codex-project` to register a trusted Codex project for an existing host such as T3, or `antigravity` to configure the current Antigravity workspace. Native mode supports `semantic`, `episodic`, and `procedural` memories with admission guardrails, contradiction detection, file-digest staleness checks, resumable session checkpoints with disjoint-lane conflict detection and verifier-isolated `handoff_brief`, project seeding (`native seed`), automatic dreaming consolidation (`native dream`), knowledge-graph queries (`native graph`), and optional bulk curation (`native review`). See [native setup, storage and shared T3](docs/NATIVE.md).
 
 ## Managed engineering workflow
 
@@ -239,7 +239,7 @@ agent-v claude
 
 ## Documentation
 
-[Architecture](docs/ARCHITECTURE.md) · [Memory](docs/MEMORY.md) · [Learning](docs/LEARNING.md) · [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Operating guide](docs/V1-OPERATING-GUIDE.md) · [Design history](docs/DESIGN-HISTORY.md) · [Development](docs/DEVELOPMENT.md) · [Validation](docs/VALIDATION.md) · [Claude Code](integrations/claude-code/README.md) · [T3 Code](integrations/t3/README.md) · [Changelog](CHANGELOG.md)
+[Architecture](docs/ARCHITECTURE.md) · [Native folder memory](docs/NATIVE.md) · [Memory](docs/MEMORY.md) · [Learning](docs/LEARNING.md) · [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Operating guide](docs/V1-OPERATING-GUIDE.md) · [Design history](docs/DESIGN-HISTORY.md) · [Development](docs/DEVELOPMENT.md) · [Validation](docs/VALIDATION.md) · [Claude Code](integrations/claude-code/README.md) · [T3 Code](integrations/t3/README.md) · [Changelog](CHANGELOG.md)
 
 ## Acknowledgments
 

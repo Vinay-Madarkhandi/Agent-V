@@ -207,7 +207,7 @@ describe("native memory learning lifecycle", () => {
 
     // Stemmed query ("configuring") matches "Configure" via FTS5 porter stemmer, and active file beats stale file.
     const recalled = memory.context("configuring");
-    expect(recalled.indexedEngine).toBe("sqlite-fts5");
+    expect(recalled.indexedEngine).toBe("sqlite-fts5+semantic");
     expect(recalled.queryMs).toBeGreaterThanOrEqual(0);
     expect(recalled.entries.map(e => e.id)[0]).toBe(stemMatch.id);
     expect(recalled.staleWarnings?.some(w => w.id === staleEntry.id)).toBe(true);
@@ -262,5 +262,100 @@ describe("native memory learning lifecycle", () => {
     expect(brief.graphSummary.edgeCount).toBeGreaterThan(0);
     expect(brief.humanInvolvement.required).toBe(true);
     expect(brief.humanInvolvement.items.some(i => i.id === flagged.id)).toBe(true);
+  });
+
+  it("catches short-directive contradictions, stops self-approval in dreaming, and tracks file modifications + semantic recall", () => {
+    const userDir = join(root, "personal-store");
+    memory = new FolderMemory(root, undefined, userDir);
+
+    const pnpmRule = accept("Always use pnpm", "team preference", { kind: "procedural" });
+    const pnpmContra = memory.propose("Never use pnpm", "agent guess", { kind: "procedural" });
+    expect(pnpmContra.evaluation?.contradicts).toContain(pnpmRule.id);
+
+    const vitestRule = accept("Run vitest", "CI guide", { kind: "procedural" });
+    const vitestContra = memory.propose("Never run vitest", "shortcut", { kind: "procedural" });
+    expect(vitestContra.evaluation?.contradicts).toContain(vitestRule.id);
+
+    // Self-marked useful feedback or single-session support without success outcome must NOT auto-promote,
+    // and user-scope / important entries must stay candidate until human review.
+    const selfLiked = memory.propose("Prefer explicit timeouts on HTTP clients", "first note");
+    memory.propose("Prefer explicit timeouts on HTTP clients", "second phrasing without session");
+    memory.feedback(selfLiked.id, "useful", "agent liked it");
+    const highImpact = memory.propose("Always require signed commits", "policy note", {
+      scope: "user",
+      priority: "important",
+      kind: "procedural",
+      category: "constraint",
+    });
+    const s1 = memory.checkpoint({ title: "Session 1", summary: "s1", nextSteps: [] });
+    const s2 = memory.checkpoint({ title: "Session 2", summary: "s2", nextSteps: [] });
+    const multiSession = memory.propose("Keep migrations reversible", "seen in s1", { kind: "procedural", sessionId: s1.id });
+    memory.propose("Keep migrations reversible", "seen in s2", { kind: "procedural", sessionId: s2.id });
+
+    memory.dream();
+    expect(memory.get(selfLiked.id).status).toBe("candidate");
+    expect(memory.get(highImpact.id).status).toBe("candidate");
+    expect(memory.get(multiSession.id).status).toBe("accepted");
+
+    // Semantic synonym recall ("postgresql" -> "database") + appliesWhen indexing + file digest modification staleness.
+    const guideFile = join(root, "db-config.ts");
+    writeFileSync(guideFile, "export const pool = 10;\n");
+    const dbEntry = accept("Connection pooling prevents database exhaustion", "load test", {
+      kind: "semantic",
+      files: ["db-config.ts"],
+      appliesWhen: "high concurrency API traffic",
+    });
+    const semRecall = memory.context("postgresql");
+    expect(semRecall.entries.some(e => e.id === dbEntry.id)).toBe(true);
+    expect(memory.context("concurrency").entries.some(e => e.id === dbEntry.id)).toBe(true);
+
+    writeFileSync(guideFile, "export const pool = 25;\n");
+    const afterEdit = memory.context("database");
+    expect(afterEdit.staleWarnings?.some(w => w.id === dbEntry.id && w.reasons.some(r => r.includes("modified")))).toBe(true);
+  });
+
+  it("supports full finish lesson metadata, disjoint lane conflict detection, and fresh verifier claim isolation", () => {
+    const laneA = memory.checkpoint({
+      title: "Implement frontend lane",
+      summary: "Updated web view",
+      nextSteps: ["Add tests"],
+      handoff: { lane: "frontend", role: "builder", touchedFiles: ["web/app.ts", "shared/types.ts"] },
+    });
+    const laneB = memory.checkpoint({
+      title: "Implement backend lane",
+      summary: "Updated API",
+      nextSteps: ["Verify types"],
+      handoff: { lane: "backend", role: "builder", touchedFiles: ["api/server.ts", "shared/types.ts"] },
+    }) as ReturnType<FolderMemory["checkpoint"]> & { laneConflicts?: { overlapType: string; detail: string }[] };
+    expect(laneB.laneConflicts?.some(c => c.overlapType === "files" && c.detail.includes("shared/types.ts"))).toBe(true);
+
+    const verifierBrief = memory.handoffBrief({
+      goal: "Independently verify frontend changes",
+      sessionId: laneA.id,
+      role: "verifier",
+    }) as ReturnType<FolderMemory["handoffBrief"]> & { untrustedBuilderClaims?: { summary: string } };
+    expect(verifierBrief.untrustedBuilderClaims?.summary).toBe("Updated web view");
+    expect((verifierBrief.activeHandoff as { summary?: string } | null)?.summary).toBeUndefined();
+    expect(verifierBrief.laneConflicts.length).toBeGreaterThan(0);
+
+    const done = memory.finish({
+      sessionId: laneA.id,
+      expectedRevision: 1,
+      summary: "Completed frontend lane",
+      evidence: "vitest passed",
+      outcome: "success",
+      lessons: [{
+        text: "Keep UI state schemas in shared/types.ts backward compatible",
+        kind: "procedural",
+        category: "constraint",
+        priority: "important",
+        appliesWhen: "modifying shared schemas",
+        notWhen: "internal private helpers",
+      }],
+    });
+    const lesson = memory.get(done.candidateIds![1]);
+    expect(lesson.priority).toBe("important");
+    expect(lesson.appliesWhen).toBe("modifying shared schemas");
+    expect(lesson.notWhen).toBe("internal private helpers");
   });
 });

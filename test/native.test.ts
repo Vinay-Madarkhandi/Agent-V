@@ -110,14 +110,22 @@ describe("native companion", () => {
     expect(readFileSync(file, "utf8")).toBe(conflicting);
   });
 
-  it("supports one-command global setup, personal memory consistency, seed and bulk review", () => {
+  it("supports one-command global setup, T3 Codex shadow sync, fenced instructions, personal memory, seed and bulk review", () => {
     const storage = join(root, "desktop-memory");
     const t3Provider = join(root, ".t3", "userdata", "providers", "antigravity", "instance1");
+    const t3CodexShadow = join(root, ".t3", "userdata", "providers", "codex", "codex_1", "shadow");
     mkdirSync(t3Provider, { recursive: true });
+    mkdirSync(t3CodexShadow, { recursive: true });
+    mkdirSync(join(root, ".gemini"), { recursive: true });
+    writeFileSync(join(root, ".gemini", "GEMINI.md"), "# Existing user rule\nKeep answers brief.\n");
+
     const setupOut = JSON.parse(native("--storage", storage, "setup", "all"));
     expect(setupOut.scope).toBe("user");
     expect(setupOut.folderMode).toBe("auto");
     expect(readFileSync(setupOut.configured.codex, "utf8")).toContain('"--folder","auto"');
+    expect(setupOut.extraConfigured.codex).toEqual([join(t3CodexShadow, "config.toml")]);
+    expect(readFileSync(join(t3CodexShadow, "config.toml"), "utf8")).toContain('"--folder","auto"');
+    expect(readFileSync(join(t3CodexShadow, "AGENTS.md"), "utf8")).toContain("<!-- agent-v:native:start -->");
     expect(JSON.parse(readFileSync(setupOut.configured.claude, "utf8")).mcpServers.agent_v_native.args).toContain("auto");
     expect(setupOut.configured.antigravity).toBe(join(root, ".gemini", "config", "mcp_config.json"));
     expect(JSON.parse(readFileSync(setupOut.configured.antigravity, "utf8")).mcpServers.agent_v_native.args).toContain(storage);
@@ -128,6 +136,14 @@ describe("native companion", () => {
     for (const extraPath of setupOut.extraConfigured.antigravity) {
       expect(JSON.parse(readFileSync(extraPath, "utf8")).mcpServers.agent_v_native.args).toContain(storage);
     }
+
+    // Re-running setup preserves existing user rules and stays idempotent.
+    native("--storage", storage, "setup", "all");
+    const geminiRules = readFileSync(join(root, ".gemini", "GEMINI.md"), "utf8");
+    expect(geminiRules).toContain("# Existing user rule");
+    expect(geminiRules.match(/agent-v:native:start/g)).toHaveLength(1);
+    expect(readFileSync(join(root, ".codex", "AGENTS.md"), "utf8")).toContain("agent_v_native");
+    expect(readFileSync(join(root, ".claude", "CLAUDE.md"), "utf8")).toContain("agent_v_native");
 
     const personal = JSON.parse(native("propose", "Keep summaries concise", "user preference", JSON.stringify({ scope: "user", kind: "procedural", priority: "important" })));
     native("accept", personal.id);
@@ -181,6 +197,41 @@ describe("native companion", () => {
 
     expect(JSON.parse(native("graph", JSON.stringify({ query: "SQLite" }))).edgeCount).toBeGreaterThan(0);
     expect(JSON.parse(native("handoff", "Update SQLite schema")).bindingRules.some((e: { id: string }) => e.id === first.id)).toBe(true);
+  });
+
+  it("resolves --folder auto to the enclosing git root while keeping worktrees isolated and updates reformatted Codex TOML", () => {
+    const repo = join(root, "repo");
+    const sub = join(repo, "packages", "web");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    mkdirSync(sub, { recursive: true });
+    const wt = join(root, "repo-wt");
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(join(wt, ".git"), "gitdir: ../repo/.git/worktrees/repo-wt\n");
+
+    const fromSub = spawnSync(cli, ["native", "--folder", "auto", "propose", "Share repo root memory", "subdir check"], { cwd: sub, env, encoding: "utf8", timeout: 25000 });
+    expect(fromSub.status, fromSub.stderr).toBe(0);
+    const ctxRoot = JSON.parse(spawnSync(cli, ["native", "--folder", "auto", "context", "candidate"], { cwd: repo, env, encoding: "utf8", timeout: 25000 }).stdout);
+    expect(ctxRoot.folder).toBe(repo);
+    expect(ctxRoot.total).toBe(1);
+
+    const ctxWt = JSON.parse(spawnSync(cli, ["native", "--folder", "auto", "context", "candidate"], { cwd: wt, env, encoding: "utf8", timeout: 25000 }).stdout);
+    expect(ctxWt.folder).toBe(wt);
+    expect(ctxWt.total).toBe(0);
+
+    mkdirSync(join(folder, ".codex"), { recursive: true });
+    const tomlPath = join(folder, ".codex", "config.toml");
+    writeFileSync(tomlPath, [
+      "# custom header",
+      "[mcp_servers.agent_v_native]",
+      "startup_timeout_sec = 30",
+      `command = ${JSON.stringify(cli)}`,
+      `args = ["native", "--folder", ${JSON.stringify(folder)}, "mcp"]`,
+      "",
+    ].join("\n"));
+    native("--storage", join(root, "reformatted-storage"), "codex-project");
+    const updatedToml = readFileSync(tomlPath, "utf8");
+    expect(updatedToml).toContain("startup_timeout_sec = 30");
+    expect(updatedToml).toContain("reformatted-storage");
   });
 });
 

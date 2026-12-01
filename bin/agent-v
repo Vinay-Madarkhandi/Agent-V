@@ -5,17 +5,40 @@ set -euo pipefail
 SELF="$(realpath "${BASH_SOURCE[0]}")"
 REPO="$(cd "$(dirname "$SELF")/.." && pwd)"
 
-# Native mode runs directly from this checkout with Node on PATH and no managed home.
+# Native mode runs directly from this checkout with Node on PATH (or cached isolated Node 24) and no managed home.
 if [ "${1:-}" = native ]; then
   shift
-  if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' 2>/dev/null; then
-    if command -v npm >/dev/null 2>&1; then
-      exec npm exec --quiet --yes --package=node@24.16.0 -- "$SELF" native "$@"
-    fi
-    echo "agent-v native requires Node.js 24+ or npm to obtain its isolated Node 24.16.0 runtime." >&2
-    exit 1
+  is_node24() {
+    local v
+    v="$("$1" -v 2>/dev/null || true)"
+    v="${v#v}"
+    v="${v%%.*}"
+    [ -n "$v" ] && [ "$v" -ge 24 ] 2>/dev/null
+  }
+  if command -v node >/dev/null 2>&1 && is_node24 node; then
+    exec node --no-warnings "$REPO/src/native/main.ts" "$@"
   fi
-  exec node --no-warnings "$REPO/src/native/main.ts" "$@"
+  if [ -n "${AGENT_V_NODE24:-}" ] && [ -x "${AGENT_V_NODE24}" ] && is_node24 "${AGENT_V_NODE24}"; then
+    exec "${AGENT_V_NODE24}" --no-warnings "$REPO/src/native/main.ts" "$@"
+  fi
+  CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/agent-v"
+  CACHE_FILE="$CACHE_DIR/node-24.16.0.path"
+  if [ -f "$CACHE_FILE" ]; then
+    CACHED_NODE="$(head -n 1 "$CACHE_FILE" 2>/dev/null || true)"
+    if [ -n "$CACHED_NODE" ] && [ -x "$CACHED_NODE" ] && is_node24 "$CACHED_NODE"; then
+      exec "$CACHED_NODE" --no-warnings "$REPO/src/native/main.ts" "$@"
+    fi
+  fi
+  if command -v npm >/dev/null 2>&1; then
+    RESOLVED_NODE="$(npm exec --quiet --yes --package=node@24.16.0 -- node -e 'process.stdout.write(process.execPath)' 2>/dev/null || true)"
+    if [ -n "$RESOLVED_NODE" ] && [ -x "$RESOLVED_NODE" ]; then
+      (mkdir -p "$CACHE_DIR" && printf '%s\n' "$RESOLVED_NODE" > "$CACHE_FILE") 2>/dev/null || true
+      exec "$RESOLVED_NODE" --no-warnings "$REPO/src/native/main.ts" "$@"
+    fi
+    exec npm exec --quiet --yes --package=node@24.16.0 -- "$SELF" native "$@"
+  fi
+  echo "agent-v native requires Node.js 24+ or npm to obtain its isolated Node 24.16.0 runtime." >&2
+  exit 1
 fi
 
 # The data location: AGENT_V_HOME (or the legacy SUPERVISOR_HOME), else the one recorded by setup, else ~/.agent-v.

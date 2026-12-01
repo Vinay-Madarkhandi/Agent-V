@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { buildKnowledgeGraph, type GraphEdge, type GraphEntity } from "./graph.ts";
 import { defaultAuthority, defaultCategory, tokens, type Document, type Entry, type Status } from "./model.ts";
+import { buildSemanticVector, cosineSimilarity, expandConceptTerms, type SparseVector } from "./semantic.ts";
 
-const SCHEMA_VERSION = "1";
+const SCHEMA_VERSION = "3";
+const fingerprintCache = new WeakMap<Document, string>();
 
 function openDb(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath);
@@ -17,6 +19,16 @@ function openDb(dbPath: string): DatabaseSync {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+  `);
+  const curSchema = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined;
+  if (curSchema?.value !== SCHEMA_VERSION) {
+    db.exec(`
+      DROP TABLE IF EXISTS entries_fts;
+      DROP TABLE IF EXISTS entry_vectors;
+      DELETE FROM meta WHERE key = 'fingerprint';
+    `);
+  }
+  db.exec(`
     CREATE TABLE IF NOT EXISTS entries (
       id TEXT PRIMARY KEY,
       scope TEXT NOT NULL,
@@ -39,8 +51,17 @@ function openDb(dbPath: string): DatabaseSync {
       evidence,
       category,
       kind,
+      files,
+      applies_when,
+      not_when,
       tokenize = 'porter unicode61'
     );
+    CREATE TABLE IF NOT EXISTS entry_vectors (
+      id TEXT PRIMARY KEY,
+      status TEXT NOT NULL,
+      vector TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_entry_vectors_status ON entry_vectors(status);
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
       status TEXT NOT NULL,
@@ -67,7 +88,11 @@ function openDb(dbPath: string): DatabaseSync {
 }
 
 export function documentFingerprint(data: Document): string {
-  return createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const cached = fingerprintCache.get(data);
+  if (cached) return cached;
+  const fp = createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  fingerprintCache.set(data, fp);
+  return fp;
 }
 
 function syncIntoOpenDb(db: DatabaseSync, data: Document, fingerprint = documentFingerprint(data)): void {
@@ -85,18 +110,35 @@ function syncIntoOpenDb(db: DatabaseSync, data: Document, fingerprint = document
       db.exec("COMMIT");
       return;
     }
-    db.exec("DELETE FROM entries; DELETE FROM entries_fts; DELETE FROM sessions; DELETE FROM entities; DELETE FROM edges;");
+    db.exec("DELETE FROM entries; DELETE FROM entries_fts; DELETE FROM entry_vectors; DELETE FROM sessions; DELETE FROM entities; DELETE FROM edges;");
     const insertEntry = db.prepare(
       "INSERT INTO entries (id, scope, kind, category, authority, status, priority, key_name, created, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const insertFts = db.prepare(
-      "INSERT INTO entries_fts (id, text, key_name, tags, evidence, category, kind) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO entries_fts (id, text, key_name, tags, evidence, category, kind, files, applies_when, not_when) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    const insertVector = db.prepare(
+      "INSERT INTO entry_vectors (id, status, vector) VALUES (?, ?, ?)",
     );
     for (const e of data.entries) {
       const category = e.category ?? defaultCategory(e.kind);
       const authority = defaultAuthority(e);
+      const filesText = (e.files ?? []).join(" ");
       insertEntry.run(e.id, e.scope, e.kind, category, authority, e.status, e.priority, e.key ?? null, e.created, JSON.stringify(e));
-      insertFts.run(e.id, e.text, e.key ?? "", e.tags.join(" "), e.evidence, category, e.kind);
+      insertFts.run(
+        e.id,
+        e.text,
+        e.key ?? "",
+        e.tags.join(" "),
+        e.evidence,
+        category,
+        e.kind,
+        filesText,
+        e.appliesWhen ?? "",
+        e.notWhen ?? "",
+      );
+      const vec = buildSemanticVector(`${e.text} ${e.key ?? ""} ${e.tags.join(" ")} ${category} ${e.kind} ${filesText} ${e.appliesWhen ?? ""} ${e.evidence}`);
+      insertVector.run(e.id, e.status, JSON.stringify(vec));
     }
 
     const insertSession = db.prepare(
@@ -142,8 +184,8 @@ export function ensureDatabaseSynced(directory: string, data: Document): string 
   return syncDatabase(directory, data);
 }
 
-export function buildFtsMatchQuery(query: string): string | undefined {
-  const terms = [...new Set(tokens(query))].slice(0, 12);
+export function buildFtsMatchQuery(query: string, expandConcepts = false): string | undefined {
+  const terms = expandConcepts ? expandConceptTerms(query, 16) : [...new Set(tokens(query))].slice(0, 12);
   if (!terms.length) return undefined;
   return terms.map(t => `"${t.replace(/"/g, "")}"`).join(" OR ");
 }
@@ -153,6 +195,12 @@ export interface FtsHit {
   ftsScore: number;
 }
 
+function scaleBm25(rank: number): number {
+  const r = Number.isFinite(rank) ? rank : 0;
+  // Strictly monotonic over (-inf, +inf) into (0.5, 1.5), preserving rank differences on tiny corpora while beating 0.35 graph links.
+  return Number((0.5 + 1 / (1 + Math.exp(-r))).toFixed(5));
+}
+
 export function queryFtsAndNeighbors(
   directory: string,
   data: Document,
@@ -160,39 +208,63 @@ export function queryFtsAndNeighbors(
   status: Status,
   limit = 64,
   includeCandidates = false,
-): { hits: Map<string, number>; graphRelatedIds: Set<string> } {
+): { hits: Map<string, number>; semanticScores: Map<string, number>; graphRelatedIds: Set<string> } {
   const hits = new Map<string, number>();
+  const semanticScores = new Map<string, number>();
   const graphRelatedIds = new Set<string>();
-  const ftsQuery = buildFtsMatchQuery(query);
-  if (!ftsQuery) return { hits, graphRelatedIds };
+  const ftsQuery = buildFtsMatchQuery(query, false);
+  const queryVec = buildSemanticVector(query);
+  const hasVec = Object.keys(queryVec).length > 0;
+  if (!ftsQuery && !hasVec) return { hits, semanticScores, graphRelatedIds };
 
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const dbPath = join(directory, "native-memory.sqlite");
   const db = openDb(dbPath);
   try {
     syncIntoOpenDb(db, data);
-    const rows = (includeCandidates && status === "accepted"
-      ? db.prepare(
-          `SELECT f.id AS id, -bm25(entries_fts) AS rank
-           FROM entries_fts f
-           JOIN entries e ON e.id = f.id
-           WHERE entries_fts MATCH ? AND e.status IN ('accepted', 'candidate')
-           ORDER BY rank DESC
-           LIMIT ?`,
-        ).all(ftsQuery, limit)
-      : db.prepare(
-          `SELECT f.id AS id, -bm25(entries_fts) AS rank
-           FROM entries_fts f
-           JOIN entries e ON e.id = f.id
-           WHERE entries_fts MATCH ? AND e.status = ?
-           ORDER BY rank DESC
-           LIMIT ?`,
-        ).all(ftsQuery, status, limit)) as unknown as { id: string; rank: number }[];
-
     const seedEntryNodes: string[] = [];
-    for (const r of rows) {
-      hits.set(r.id, Math.max(0.75, Number(r.rank) || 0.75));
-      seedEntryNodes.push(`entry:${r.id}`);
+    if (ftsQuery) {
+      const bm25Expr = "-bm25(entries_fts, 0.0, 2.0, 1.8, 1.3, 0.8, 0.5, 0.5, 1.4, 1.0, 0.8)";
+      const rows = (includeCandidates && status === "accepted"
+        ? db.prepare(
+            `SELECT f.id AS id, ${bm25Expr} AS rank
+             FROM entries_fts f
+             JOIN entries e ON e.id = f.id
+             WHERE entries_fts MATCH ? AND e.status IN ('accepted', 'candidate')
+             ORDER BY rank DESC
+             LIMIT ?`,
+          ).all(ftsQuery, limit)
+        : db.prepare(
+            `SELECT f.id AS id, ${bm25Expr} AS rank
+             FROM entries_fts f
+             JOIN entries e ON e.id = f.id
+             WHERE entries_fts MATCH ? AND e.status = ?
+             ORDER BY rank DESC
+             LIMIT ?`,
+          ).all(ftsQuery, status, limit)) as unknown as { id: string; rank: number }[];
+
+      for (const r of rows) {
+        hits.set(r.id, scaleBm25(Number(r.rank)));
+        seedEntryNodes.push(`entry:${r.id}`);
+      }
+    }
+
+    if (hasVec) {
+      const vecRows = (includeCandidates && status === "accepted"
+        ? db.prepare("SELECT id, vector FROM entry_vectors WHERE status IN ('accepted', 'candidate')").all()
+        : db.prepare("SELECT id, vector FROM entry_vectors WHERE status = ?").all(status)) as unknown as { id: string; vector: string }[];
+      for (const row of vecRows) {
+        try {
+          const vec = JSON.parse(row.vector) as SparseVector;
+          const sim = cosineSimilarity(queryVec, vec);
+          if (sim >= 0.16) {
+            semanticScores.set(row.id, Number(sim.toFixed(5)));
+            if (!hits.has(row.id) && sim >= 0.25 && seedEntryNodes.length < 12) {
+              seedEntryNodes.push(`entry:${row.id}`);
+            }
+          }
+        } catch { /* ignore malformed vector row */ }
+      }
     }
 
     if (seedEntryNodes.length) {
@@ -215,7 +287,7 @@ export function queryFtsAndNeighbors(
   } finally {
     db.close();
   }
-  return { hits, graphRelatedIds };
+  return { hits, semanticScores, graphRelatedIds };
 }
 
 export interface GraphNeighborhood {
