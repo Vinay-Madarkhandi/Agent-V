@@ -14,3 +14,6 @@ secret_key
 claude-oauth-token
 .env
 .env.*
+
+# Local native companion memory
+.agent-v/

@@ -2,8 +2,14 @@
 # agent-v: the Agent V command. Runtime commands (setup, start, stop, restart, status, logs, open, doctor, autostart,
 # uninstall) are handled by src/runtime/main.ts; every other command is an engine command (src/cli.ts), unchanged.
 set -euo pipefail
-SELF="$(/bin/realpath "${BASH_SOURCE[0]}")"
+SELF="$(realpath "${BASH_SOURCE[0]}")"
 REPO="$(cd "$(dirname "$SELF")/.." && pwd)"
+
+# Native mode runs directly from this checkout with Node on PATH and no managed home.
+if [ "${1:-}" = native ]; then
+  shift
+  exec node --no-warnings "$REPO/src/native/main.ts" "$@"
+fi
 
 # The data location: AGENT_V_HOME (or the legacy SUPERVISOR_HOME), else the one recorded by setup, else ~/.agent-v.
 if [ -z "${AGENT_V_HOME:-}" ] && [ -z "${SUPERVISOR_HOME:-}" ]; then
