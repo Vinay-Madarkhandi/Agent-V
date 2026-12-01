@@ -24,7 +24,7 @@ export async function serveTools(tools: Tool[], name: string, instructions: stri
     switch (msg.method) {
       case "initialize": {
         const asked = String(msg.params?.protocolVersion ?? "");
-        reply({ protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: name, title: "Agent V", version: "1.0.0" },
+        reply({ protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name, title: "Agent V", version: "1.0.0" },
           instructions });
         break;
       }
@@ -33,7 +33,15 @@ export async function serveTools(tools: Tool[], name: string, instructions: stri
       case "tools/call": {
         const t = tools.find((x) => x.name === msg.params?.name);
         if (!t) { fail(-32602, `unknown tool ${String(msg.params?.name)}`); break; }
-        try { reply({ content: [{ type: "text", text: await t.run((msg.params?.arguments as Json) ?? {}) }] }); }
+        try {
+          const args = msg.params?.arguments === undefined ? {} : msg.params.arguments;
+          if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("expected an arguments object");
+          if (t.inputSchema.additionalProperties === false &&
+              Object.keys(args).some(key => !Object.hasOwn(t.inputSchema.properties as Json, key))) {
+            throw new Error("unexpected tool argument");
+          }
+          reply({ content: [{ type: "text", text: await t.run(args as Json) }] });
+        }
         catch (e) { reply({ content: [{ type: "text", text: redact((e as Error).message) }], isError: true }); }
         break;
       }
@@ -41,4 +49,3 @@ export async function serveTools(tools: Tool[], name: string, instructions: stri
     }
   }
 }
-

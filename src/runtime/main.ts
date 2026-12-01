@@ -409,7 +409,11 @@ async function claudeSession(home: string): Promise<void> {
 
 const HELP = `agent-v — Agent V
 
-Runtime (macOS background services; you can close the terminal once started)
+Native folder memory (Linux and macOS)
+  native --help        launch a coding client or configure workspace MCP tools
+  native codex         open Codex here with native folder memory
+
+Managed runtime (macOS background services; you can close the terminal once started)
   setup [--yes] [--token-file PATH] [--agent-server-port N] [--t3-port N] [--t3|--no-t3] [--api] [--autostart]
                        first-time configuration and installation of the pinned components (safe to repeat)
   start                start the background services, wait until they are ready, print the URL

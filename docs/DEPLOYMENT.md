@@ -49,7 +49,7 @@ flowchart LR
 | Python | Provided by uv for the Agent Server (`>=3.12,<3.15`) |
 | Java projects | JDK 17 and Maven 3.9, from your environment |
 | Claude Code | Your own installation and account, for live work (see *Claude Code and Anthropic terms*) |
-| Linux, Windows, containers (runtime) | **Not supported** (see below). The website runs anywhere. |
+| Linux, Windows, containers (managed workers) | **Not supported** (see below). The website runs anywhere. |
 
 ## Install
 
