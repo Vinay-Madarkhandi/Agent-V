@@ -4,7 +4,8 @@
       <p class="kicker"><b>14</b> Install and daily use</p>
       <h2 id="install-title">A preview of installation and daily use</h2>
       <p class="notice"><strong>Source-code release upcoming.</strong> The repository is currently private. This walkthrough documents the existing workflow for review; public installation is not available yet.</p>
-      <p class="lede">Agent V runs natively on your Mac: two background services, one command and a private data directory. Install it once, start it, register a repository, and work from Claude Code, from T3 Code in the browser or from the terminal. The decisions that carry accountability stay in your terminal.</p>
+      <p class="lede">Native folder memory runs on Linux and macOS with your existing coding agent. From your project folder, run <code>~/agent-v/bin/agent-v native codex</code> or replace <code>codex</code> with <code>claude</code>. It needs Node.js 24+ and, on Linux, util-linux <code>flock</code>; no background services or worker credentials are required. The companion adds no sandbox and uses your client's permissions.</p>
+      <p>The walkthrough below covers the separate managed engineering workflow on macOS: the Agent Server, optional T3 Code, and a private data directory. Register a repository and make protected decisions from the terminal.</p>
     </div>
 
     <div class="inst" data-install>
@@ -185,7 +186,7 @@
         <div class="table-scroll">
           <table class="prereq">
             <tbody>
-              <tr><th scope="row">Operating system</th><td>macOS, validated on Apple Silicon. The runtime is macOS only: worker isolation uses Seatbelt, and on any other OS Agent V fails closed.</td></tr>
+              <tr><th scope="row">Operating system</th><td>The managed worker runtime requires macOS and Seatbelt, validated on Apple Silicon. Native folder memory supports Linux and macOS with your existing coding agent.</td></tr>
               <tr><th scope="row">Node.js</th><td>24.16.0 exactly</td></tr>
               <tr><th scope="row">npm</th><td>11.10 or newer</td></tr>
               <tr><th scope="row">uv</th><td>Runs the pinned OpenHands Agent Server</td></tr>

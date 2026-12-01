@@ -28,7 +28,7 @@
         <p>Until public source access opens, use the <a href="#feedback">feedback form</a> to describe a proposal and the evidence for it. The following contribution guidance describes the intended process after the source release. Architectural changes should come from an observed failure or a measured limitation. The rules that keep the system trustworthy, such as never letting model output decide an approval and failing closed, apply to contributions too. See <code>CONTRIBUTING.md</code>.</p>
         <h3>Contribution opportunities</h3>
         <ul>
-          <li><strong>Linux support:</strong> a Linux sandbox provider and lock implementation that pass the same boundary self-test. This is the path to Linux and container compatibility, not a configuration change.</li>
+          <li><strong>Managed Linux workers:</strong> a Linux sandbox provider that passes the managed workflow's boundary self-test. Native folder memory and kernel locking already support Linux.</li>
           <li><strong>Verification adapters</strong> beyond Java/Maven: test identity and assertion idioms, and project verify commands.</li>
           <li><strong>Worker engines</strong> that keep the jail and the egress proxy.</li>
           <li><strong>Memory kinds and learning signals</strong> that keep the authority rules: models propose, engineers confirm.</li>
