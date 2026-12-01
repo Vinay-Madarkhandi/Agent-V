@@ -9,7 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   REPO, checkTokenFile, defaultRuntimeConfig, disableAutostart, enableAutostart, label, plistPath, portFree, portOwner, recordHome,
-  T3_LOG_FILTER, renderPlist, resolveRuntimeHome, saveRuntimeConfig, t3Settings, t3SettingsProblems, validateRuntimeConfig, writePlists, type RuntimeConfig,
+  T3_LOG_FILTER, renderPlist, resolveRuntimeHome, saveRuntimeConfig, t3Settings, t3SettingsProblems, validateRuntimeConfig, writePlists, writeT3Settings, type RuntimeConfig,
 } from "../src/runtime/runtime.ts";
 import { main } from "../src/runtime/main.ts";
 
@@ -127,6 +127,17 @@ describe("T3 Code settings", () => {
     expect(t3Settings(home, cfg(), merged)).toEqual(merged);
     expect(t3SettingsProblems(merged, "agentV")).toEqual([]);
     expect(() => t3Settings(home, cfg({ t3: { ...cfg().t3, providerId: "work" } }), existing)).toThrow(/occupied/);
+  });
+
+  it("leaves a conflicting account and malformed settings byte-for-byte intact", () => {
+    const dir = join(home, "t3", "userdata");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "settings.json");
+    for (const original of ['{"providerInstances":{"agentV":{"driver":"codex","enabled":true}}}', 'null', '[]', '{']) {
+      writeFileSync(file, original);
+      expect(() => writeT3Settings(home, cfg())).toThrow();
+      expect(readFileSync(file, "utf8")).toBe(original);
+    }
   });
 
   it("launch the zero-quota demo engine only when the installation is configured for it", () => {

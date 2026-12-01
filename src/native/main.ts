@@ -66,6 +66,9 @@ async function main(args: string[]) {
       return console.log(file);
     }
     case "codex": case "claude": {
+      if (action === "codex" && args.some(arg => arg === "--cd" || arg.startsWith("--cd=") || arg.startsWith("-C"))) {
+        throw new Error("use agent-v native --folder DIR codex so the client and memory open the same folder");
+      }
       const options = action === "codex"
         ? ["-c", `mcp_servers.${id}.command=${JSON.stringify(server.command)}`, "-c", `mcp_servers.${id}.args=${JSON.stringify(server.args)}`]
         : ["--mcp-config", JSON.stringify(config), "--append-system-prompt", guidance];

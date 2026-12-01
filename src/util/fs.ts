@@ -1,7 +1,7 @@
 // Durable filesystem primitives. Every authoritative write goes through these.
 import {
   closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync,
-  writeSync, constants, statSync,
+  writeSync, writeFileSync, constants, statSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -26,7 +26,7 @@ export function atomicWrite(path: string, data: string, mode = 0o600): void {
   const tmp = join(dirname(path), `.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_CREAT | constants.O_WRONLY | constants.O_EXCL, mode);
   try {
-    writeSync(fd, data);
+    writeFileSync(fd, data);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
