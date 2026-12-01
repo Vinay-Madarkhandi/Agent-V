@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -122,6 +122,7 @@ async function main(args: string[]) {
       const setupServer = makeServer(workspace ? memory.folder : "auto");
       const targets = target === "all" ? ["codex", "claude", "antigravity"] : [target];
       const configured: Record<string, string> = {};
+      const extraConfigured: Record<string, string[]> = {};
       for (const client of targets) {
         if (client === "codex") {
           const codexPath = workspace
@@ -134,14 +135,28 @@ async function main(args: string[]) {
             : (process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : join(homedir(), ".claude.json"));
           configured.claude = mergeJsonMcp(claudePath, id, setupServer);
         } else {
-          const agyPath = workspace
-            ? join(memory.folder, ".agents", "mcp_config.json")
-            : join(homedir(), ".gemini", "antigravity", "mcp_config.json");
-          configured.antigravity = mergeJsonMcp(agyPath, id, setupServer);
+          if (workspace) {
+            configured.antigravity = mergeJsonMcp(join(memory.folder, ".agents", "mcp_config.json"), id, setupServer);
+          } else {
+            const geminiHome = process.env.GEMINI_HOME;
+            const primary = join(geminiHome || join(homedir(), ".gemini"), "config", "mcp_config.json");
+            configured.antigravity = mergeJsonMcp(primary, id, setupServer);
+            if (!geminiHome) {
+              const extras = [join(homedir(), ".gemini", "antigravity", "mcp_config.json")];
+              const t3Agy = join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "userdata", "providers", "antigravity");
+              if (existsSync(t3Agy)) {
+                for (const entry of readdirSync(t3Agy, { withFileTypes: true })) {
+                  if (entry.isDirectory()) extras.push(join(t3Agy, entry.name, "config", "mcp_config.json"));
+                }
+              }
+              extraConfigured.antigravity = extras.map(extra => mergeJsonMcp(extra, id, setupServer));
+            }
+          }
         }
       }
       return print({ scope: workspace ? "workspace" : "user", folderMode: workspace ? memory.folder : "auto",
-        storage: storage ? resolve(storage) : "folder .agent-v", userMemory: resolvedUserMemory ? resolve(resolvedUserMemory) : null, configured });
+        storage: storage ? resolve(storage) : "folder .agent-v", userMemory: resolvedUserMemory ? resolve(resolvedUserMemory) : null, configured,
+        ...(Object.keys(extraConfigured).length ? { extraConfigured } : {}) });
     }
     case "antigravity": case "config": {
       if (action === "config" && !args.length) return print(config);

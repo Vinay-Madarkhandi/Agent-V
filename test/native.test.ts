@@ -111,12 +111,22 @@ describe("native companion", () => {
 
   it("supports one-command global setup, personal memory consistency, seed and bulk review", () => {
     const storage = join(root, "desktop-memory");
+    const t3Provider = join(root, ".t3", "userdata", "providers", "antigravity", "instance1");
+    mkdirSync(t3Provider, { recursive: true });
     const setupOut = JSON.parse(native("--storage", storage, "setup", "all"));
     expect(setupOut.scope).toBe("user");
     expect(setupOut.folderMode).toBe("auto");
     expect(readFileSync(setupOut.configured.codex, "utf8")).toContain('"--folder","auto"');
     expect(JSON.parse(readFileSync(setupOut.configured.claude, "utf8")).mcpServers.agent_v_native.args).toContain("auto");
+    expect(setupOut.configured.antigravity).toBe(join(root, ".gemini", "config", "mcp_config.json"));
     expect(JSON.parse(readFileSync(setupOut.configured.antigravity, "utf8")).mcpServers.agent_v_native.args).toContain(storage);
+    expect(setupOut.extraConfigured.antigravity).toEqual([
+      join(root, ".gemini", "antigravity", "mcp_config.json"),
+      join(t3Provider, "config", "mcp_config.json"),
+    ]);
+    for (const extraPath of setupOut.extraConfigured.antigravity) {
+      expect(JSON.parse(readFileSync(extraPath, "utf8")).mcpServers.agent_v_native.args).toContain(storage);
+    }
 
     const personal = JSON.parse(native("propose", "Keep summaries concise", "user preference", JSON.stringify({ scope: "user", kind: "procedural", priority: "important" })));
     native("accept", personal.id);
