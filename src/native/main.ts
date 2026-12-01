@@ -6,6 +6,7 @@ import { withFileLock } from "../util/lock.ts";
 import { serveTools } from "../mcp/stdio.ts";
 import { FolderMemory } from "./memory.ts";
 import { registerCodexProject } from "./codex-project.ts";
+import { isNativeServer, launcher } from "./server.ts";
 import { guidance, memoryTools } from "./tools.ts";
 
 const usage = `agent-v native [--folder DIR] [--storage DIR] COMMAND
@@ -32,7 +33,7 @@ async function main(args: string[]) {
   const action = args.shift();
   if (!action || ["help", "--help", "-h"].includes(action)) return console.log(usage);
   const memory = new FolderMemory(folder, storage);
-  const server = { command: process.execPath, args: ["--no-warnings", import.meta.filename, "--folder", memory.folder,
+  const server = { command: launcher, args: ["native", "--folder", memory.folder,
     ...(storage ? ["--storage", resolve(storage)] : []), "mcp"] };
   const id = "agent_v_native";
   const config = { mcpServers: { [id]: server } };
@@ -50,16 +51,18 @@ async function main(args: string[]) {
         if (!object(existing) || ("mcpServers" in existing && !object(existing.mcpServers))) throw new Error("invalid MCP config");
         const servers = existing.mcpServers as Record<string, unknown> | undefined;
         if (servers && Object.hasOwn(servers, id)) {
-          if (!isDeepStrictEqual(servers[id], server)) throw new Error("MCP server name already in use");
-          return;
+          if (isDeepStrictEqual(servers[id], server)) return;
+          if (!isNativeServer(servers[id])) throw new Error("MCP server name already in use");
         }
-        writeJson(path, { ...existing, mcpServers: { ...servers, [id]: server } });
+        const previous = servers?.[id];
+        writeJson(path, { ...existing, mcpServers: { ...servers, [id]: { ...(isNativeServer(previous) ? previous : {}), ...server } } });
       });
       return console.log(path);
     }
     case "codex-project": return console.log(registerCodexProject(memory.folder, id, server));
     case "codex": case "claude": {
-      if (action === "codex" && args.some(arg => arg === "--cd" || arg.startsWith("--cd=") || arg.startsWith("-C"))) {
+      const optionArgs = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
+      if (action === "codex" && optionArgs.some(arg => arg === "--cd" || arg.startsWith("--cd=") || arg.startsWith("-C"))) {
         throw new Error("use agent-v native --folder DIR codex so the client and memory open the same folder");
       }
       const options = action === "codex"

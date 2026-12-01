@@ -21,7 +21,7 @@
 
 ## Native folder memory on Linux and macOS
 
-From the folder you want your agent to open, run one command from your Agent V checkout. With Node.js 24.16.0 on PATH (and util-linux `flock` on Linux), the native companion runs directly from source. It needs no npm install, Git repository, services or worker credentials.
+From the folder you want your agent to open, run one command from your Agent V checkout. With Node.js 24+ or npm (and util-linux `flock` on Linux), the native companion runs directly from source. With an older Node, it automatically obtains an isolated Node 24.16.0 runtime through npm. It needs no project dependency installation, Git repository, services or worker credentials.
 
 ```bash
 ~/agent-v/bin/agent-v native codex

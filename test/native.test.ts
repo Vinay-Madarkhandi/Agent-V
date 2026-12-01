@@ -80,7 +80,12 @@ describe("native companion", () => {
     const result = JSON.parse(readFileSync(file, "utf8"));
     expect(result).toMatchObject({ setting: 3, mcpServers: { other: { command: "other" }, ...JSON.parse(native("config")).mcpServers } });
     expect(result.mcpServers.agent_v_native.args).toContain(folder);
-    expect(() => native("--storage", root, "antigravity")).toThrow();
+    native("--storage", root, "antigravity");
+    expect(JSON.parse(readFileSync(file, "utf8")).mcpServers.agent_v_native.args).toContain(root);
+    writeFileSync(file, JSON.stringify({ mcpServers: { agent_v_native: { command: "someone-else", args: [] } } }));
+    const conflicting = readFileSync(file, "utf8");
+    expect(() => native("antigravity")).toThrow();
+    expect(readFileSync(file, "utf8")).toBe(conflicting);
   });
 });
 
@@ -95,8 +100,12 @@ it.runIf(installed("codex"))("installed Codex parses launch overrides without a 
   native("codex-project");
   native("codex-project");
   expect(readFileSync(file, "utf8").startsWith(original)).toBe(true);
+  native("--storage", join(root, "updated storage"), "codex-project");
+  expect(readFileSync(file, "utf8").startsWith(original)).toBe(true);
   writeFileSync(join(root, ".codex", "config.toml"), `[projects.${JSON.stringify(folder)}]\ntrust_level="trusted"\n`);
-  expect(JSON.parse(run("codex", ["mcp", "get", "agent_v_native", "--json"])).transport.args).toContain(folder);
+  const updated = JSON.parse(run("codex", ["mcp", "get", "agent_v_native", "--json"]));
+  expect(updated.transport.args).toContain(folder);
+  expect(updated.transport.args).toContain(join(root, "updated storage"));
 });
 it.runIf(installed("claude"))("installed Claude parses launch options and connects to the generated server", () => {
   expect(native("claude", "--version")).toMatch(/Claude Code/);
