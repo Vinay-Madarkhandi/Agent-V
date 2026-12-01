@@ -2,7 +2,9 @@
 
 [T3 Code](https://github.com/pingdotgg/t3code) (MIT) is Agent V's browser interface. Agent V appears in T3 as a local ACP agent named **Agent V** (`agent-v acp`). T3 is **only a user interface**: Agent V re-checks every action under the task lock, whatever T3 sends. T3 is not part of this repository. `agent-v setup` installs the pinned release into Agent V's data directory and manages it as a background service.
 
-## Managed by agent-v
+For folder memory inside an existing shared T3 installation, follow [native workspace registration](../../docs/NATIVE.md). The managed service below is a separate macOS installation.
+
+## Managed by agent-v (`agent-v setup --t3`)
 
 | | |
 |---|---|
@@ -12,12 +14,7 @@
 | Environment | Minimal: no provider CLIs on T3's own `PATH`; telemetry off |
 | Settings | Written by `agent-v setup`/`start` and checked by `agent-v doctor`. Your other T3 settings are preserved. |
 
-**The settings `agent-v` enforces:**
-- **Agent V is the only enabled provider.** Every other provider instance is disabled.
-- **Title generation uses Agent V.** Otherwise T3 0.1.10 runs its default title generator (another vendor's agent) even when that provider is disabled.
-- **The Agent V provider launches `agent-v acp`** with `AGENT_V_HOME` and a `PATH` that includes the directory containing `claude`.
-- **Device approval is required.**
-- **These T3 features are off:** sharing, linked environments and agent browser access.
+Setup adds a local ACP provider with its own command and environment. Existing provider IDs, title generation, browser access, sharing, and linked environment settings are preserved. An occupied ID with different settings produces an error; choose a fresh `--t3-provider-id`.
 
 [`settings.example.json`](settings.example.json) shows the shape for reference; you do not need to copy it.
 
@@ -29,7 +26,7 @@ agent-v open      # first time in a browser: a one-time pairing link (5 minutes)
 ```
 
 1. In T3, open the **control** project (Agent V's control folder; T3 creates it at startup) and start a **new thread**.
-2. The provider is **Agent V**: the only one enabled.
+2. Select the **Agent V** provider.
 3. Describe the task. Before anything is created, you confirm which **registered project** it is for, in a form. Register projects with `agent-v project add` in the terminal.
 4. Progress appears as short lines and the plan as a checklist.
 5. **Decisions** (answers, the exact plan version, the exact artifact) are shown with the exact CLI command, for example `agent-v approve <task> --plan N`. Decide in the terminal, then send `/decide`.
@@ -47,12 +44,6 @@ agent-v open      # first time in a browser: a one-time pairing link (5 minutes)
 
 **`--decision-forms`.** This renders decisions as in-chat forms. It is **not enabled by `agent-v`**: in a shared T3 environment another agent could answer a pending form, and Agent V could not tell who answered.
 
-**Never:**
-- start T3 with `--lan`;
-- sign in to T3 Connect;
-- pair other devices or outside agents;
-- enable other providers in this T3 home.
-
 ## Zero-quota trial
 
-An installation set up with `agent-v setup --engine demo` makes T3 launch the zero-quota demo engine instead of `agent-v acp`: a scripted Reasoner and scripted, jailed workers. Use it only in a separate, disposable data directory (`./install.sh --home /tmp/agent-v-demo --engine demo --instance demo --t3-port <free port> --agent-server-port <free port>`).
+An installation set up with `agent-v setup --t3 --engine demo` makes T3 launch the zero-quota demo engine instead of `agent-v acp`: a scripted Reasoner and scripted, jailed workers. Use it only in a separate, disposable data directory (`./install.sh --home /tmp/agent-v-demo --t3 --engine demo --instance demo --t3-port <free port> --agent-server-port <free port>`).

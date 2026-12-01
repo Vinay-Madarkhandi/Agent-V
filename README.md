@@ -13,13 +13,25 @@
 
 <p align="center">
   <a href="https://github.com/vinaymadarkhandi/Agent-V/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/vinaymadarkhandi/Agent-V/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="macOS" src="https://img.shields.io/badge/platform-macOS-informational">
+  <img alt="Linux and macOS" src="https://img.shields.io/badge/native-Linux%20%7C%20macOS-informational">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-informational">
 </p>
 
 > Eliminate yourself from the execution loop while keeping yourself in the accountability and decision-making loop.
 
-## The problem
+## Native folder memory on Linux and macOS
+
+From the folder you want your agent to open, run one command from your Agent V checkout. With Node.js 24.16.0 on PATH (and util-linux `flock` on Linux), the native companion runs directly from source. It needs no npm install, Git repository, services or worker credentials.
+
+```bash
+~/agent-v/bin/agent-v native codex
+```
+
+Replace `codex` with `claude` to launch Claude Code, `codex-project` to register a trusted Codex project for an existing host such as T3, or `antigravity` to configure the current Antigravity workspace. For another stdio MCP client, use `native config PATH` to merge the server into its JSON configuration. The agent can retrieve reviewed knowledge and propose lessons backed by observations. Review candidates with `native context candidate` and record a decision with `native accept ID` or `native reject ID`.
+
+Native learning stores context on disk. Model weights stay with the provider. The companion runs with your OS permissions. A same-user agent can write decisions or edit the store. See [native setup, storage and shared T3](docs/NATIVE.md).
+
+## Managed engineering workflow
 
 **AI coding agents produce changes quickly, but you still do the engineering management around them:**
 - restating context;
@@ -45,7 +57,7 @@
 - **Verification and authorization do not depend on a model's instructions.** They are enforced in code and by the operating-system sandbox.
 - **Processes improve through observed evidence.**
 
-## One core, three interfaces
+## Managed interfaces
 
 ```mermaid
 flowchart LR
@@ -63,14 +75,14 @@ flowchart LR
 | Interface | Use it for | |
 |---|---|---|
 | **Claude Code** (`agent-v claude`) | Talking about work, submitting requests, following progress, recalling your knowledge | The **real, unmodified** Claude Code CLI, with your slash commands, models, `--resume` and compatible marketplace plugins. For the session, Agent V adds an MCP server and a skill, removes the file-editing tools and sandboxes Bash ([details](integrations/claude-code/README.md)). |
-| **T3 Code** (browser, `agent-v open`) | The same in a browser | Agent V is T3's only provider ([details](integrations/t3/README.md)) |
+| **T3 Code** (browser, `agent-v open`) | The same in a browser | Select the Agent V provider ([details](integrations/t3/README.md)) |
 | **`agent-v` CLI** | **Protected decisions**, registration, orchestration, memory, administration | Decisions are bound to exact content (plan version and digest, artifact SHA-256) |
 
 **All three share the same tasks, journals, memory and orchestration.**
 
 ## Install
 
-**Supported:** macOS (validated on Apple Silicon, macOS 26). The runtime is not available on Linux or Windows; the website and docs run anywhere.
+**Managed installation:** macOS (validated on Apple Silicon, macOS 26). Choose T3 during interactive setup or pass `--t3` for a dedicated managed T3 service. For native folder memory, use the command above.
 
 **Command:**
 ```bash
@@ -197,7 +209,7 @@ agent-v claude
   - Bash runs in Claude Code's sandbox without the unsandboxed escape, and cannot write Agent V's state or the project repository;
   - the MCP server exposes no decision.
 - **Isolation from your Claude Code configuration:** Agent V's own model sessions never load it (validated with a test plugin).
-- **Services** listen on `127.0.0.1` only. T3 uses Agent V as its only provider, including for title generation.
+- **Services** listen on `127.0.0.1` only. Managed T3 setup adds the Agent V provider and preserves your title provider and account settings.
 
 **Further reading:** [docs/SECURITY.md](docs/SECURITY.md). Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
@@ -215,7 +227,7 @@ agent-v claude
 | Live Trial 1 | **Deferred, not passed** |
 | Claude Code integration | Validated with the real Claude Code CLI **without** a model call. Blocked sandbox writes have not been exercised in a live session. |
 | Autonomous learning improvement | **Not yet demonstrated** |
-| Runtime platform | **macOS only.** Linux/container support is future work. |
+| Runtime platform | Managed workers require macOS Seatbelt. Native folder memory supports Linux and macOS. |
 
 **Current limitations:**
 - **Every engineering request follows the full managed workflow** (questions, plan approval, isolated execution, verification, review, your acceptance), including small changes. There is **no adaptive lightweight path** yet.

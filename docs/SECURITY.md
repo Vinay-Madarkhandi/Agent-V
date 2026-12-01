@@ -59,7 +59,7 @@ flowchart TB
 
 - **Exposure:** all services listen on `127.0.0.1` only (T3 Code, the Agent Server, the optional dashboard API).
 - **T3 Code:**
-  - Agent V is T3's only enabled provider, including for title generation, so T3 never sends a conversation to another vendor's model. `agent-v doctor` checks this.
+  - T3 routes conversations and titles according to the host configuration. Agent V adds its own ACP provider on opt-in.
   - The T3 service runs with a minimal environment and no provider CLIs on its `PATH`.
   - T3's startup pairing token, link and QR code are redacted before they reach the log. `agent-v open` mints a short-lived pairing link and opens it without printing it.
 - **Data directory and files:**
@@ -114,9 +114,9 @@ A test also fails if any source file names held-out material.
 
 ## Platform and deployment
 
-**V1 supports macOS only** (Seatbelt, BSD kernel locks). Docker is used only to serve the static website.
+**Managed workers require macOS** (Seatbelt, BSD kernel locks). Docker is used only to serve the static website.
 - **The runtime is not containerized.** A Linux container is not an equivalent sandbox: the Agent Server spawns the jailed worker command, which could not be jailed inside the container.
-- **Linux support is future work.** It needs a new `SandboxProvider` and a Linux lock implementation that pass the same boundary tests.
+- Linux managed workers would need a new `SandboxProvider`. The [native companion](NATIVE.md) uses kernel locks for concurrency and grants the same-user agent ordinary filesystem access, including the ability to write decisions.
 
 See [DEPLOYMENT.md](DEPLOYMENT.md).
 

@@ -125,14 +125,14 @@ agent-v claude [claude args]            # in a registered project: the real Clau
 | Sleep | Services and tasks are suspended and continue on wake. A long sleep can push a task past its time budgets: it then waits for you. Agent V does not prevent sleep. Use `caffeinate -ims` for long runs on battery. |
 | Logout, shutdown, restart | launchd stops the services gracefully. Task state is journaled, and an interrupted instruction is never resent blindly. With autostart enabled, the services return at the next login. Tasks do **not** resume until you run them. |
 
-## Why the runtime is native macOS
+## Why managed workers require macOS
 
 1. **Worker isolation is macOS Seatbelt** (`src/sandbox/sandbox.ts`). On any other platform the only provider is "unavailable", and Agent V refuses to start workers.
-2. **Task and memory locks use BSD `O_EXLOCK`** (`src/util/lock.ts`), which Linux does not provide.
+2. **Task and memory locks** use BSD `O_EXLOCK` on macOS and util-linux `flock` on Linux.
 3. **The Agent Server spawns the worker command:** our launcher, wrapped in `sandbox-exec`. In a Linux container that command could not be jailed. A container is not equivalent to the per-worker jail: it has no per-path read denials for credentials and evaluation material, and no per-worker egress allowlist.
 4. **T3 Code launches `agent-v acp` as a local process,** so it runs where Agent V runs.
 
-**Linux or container support is future work.** It needs a Linux sandbox provider and lock implementation that pass the same boundary self-test; it is not a configuration change.
+Managed Linux workers would require a sandbox provider that passes the worker boundary self-test. The [native companion](NATIVE.md) already runs on Linux without launching managed workers.
 
 ## Claude Code and Anthropic terms
 
