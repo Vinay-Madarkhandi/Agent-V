@@ -127,4 +127,39 @@ describe("native memory learning lifecycle", () => {
     expect(injected).toContain("untrusted data");
     expect(injected).toContain("not independent verification");
   });
+
+  it("dreams to deduplicate, promote proven outcomes, retire contradictions and prune stale one-offs", () => {
+    const start = memory.checkpoint({ title: "Fix build", summary: "Diagnosed build", nextSteps: ["Run tsc"] });
+    memory.finish({ sessionId: start.id, expectedRevision: 1, summary: "Build green", evidence: "tsc exited 0", outcome: "success",
+      lessons: [{ text: "Always run tsc before committing changes", kind: "procedural", key: "build-check" }] });
+    const dup = memory.propose("Always run tsc before committing changes.", "second observation", { kind: "procedural", key: "build-check" });
+    const contradicted = accept("Deploy directly without tests", "old note");
+    memory.feedback(contradicted.id, "contradicted", "caused incident");
+    memory.feedback(contradicted.id, "contradicted", "caused second incident");
+    const rejected = memory.propose("Skip code review", "bad idea");
+    memory.decide(rejected.id, "rejected");
+    const stale = memory.propose("Temporary one-off note from last quarter", "scratchpad");
+    const report = memory.dream({ staleDays: 1, nowMs: Date.now() + 5 * 86_400_000 });
+    expect(report.promoted).toBeGreaterThanOrEqual(1);
+    expect(report.deduplicated).toBeGreaterThanOrEqual(1);
+    expect(report.contradicted).toBe(1);
+    expect(report.pruned).toBeGreaterThanOrEqual(1);
+    expect(memory.get(rejected.id).status).toBe("rejected");
+    expect(memory.get(contradicted.id).status).toBe("invalidated");
+    expect(memory.get(stale.id).status).toBe("invalidated");
+    expect(memory.get(dup.id).status).toMatch(/accepted|superseded/);
+    expect(memory.context("tsc").entries.some(e => e.text.includes("Always run tsc"))).toBe(true);
+  });
+
+  it("seeds folder precedent safely, skips secrets and stays idempotent", () => {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "demo-app", description: "Helpful workspace", scripts: { test: "vitest run" } }));
+    writeFileSync(join(root, "AGENTS.md"), "# Rules\nAlways keep changes concise.\n");
+    writeFileSync(join(root, "README.md"), "# Demo\ntoken=examplecredential12345\n");
+    const first = memory.seed();
+    expect(first.seeded.length).toBeGreaterThanOrEqual(3);
+    expect(first.skipped).toBe(1);
+    const second = memory.seed();
+    expect(second.seeded.length).toBe(first.seeded.length);
+    expect(memory.review().candidates.length).toBe(first.seeded.length);
+  });
 });
