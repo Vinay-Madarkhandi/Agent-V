@@ -21,7 +21,7 @@
 
 ## Native folder memory on Linux and macOS
 
-Plug Agent V once into Claude Code, Codex, and Antigravity—or launch per folder—with no daemon or sandbox required. With Node.js 24+ or npm (and util-linux `flock` on Linux), the native companion runs directly from source and stores readable `MEMORY.md` + `native-memory.json` files locally (in `.agent-v/`, `--storage ~/Desktop/Agent-V-Memory`, and `~/.agent-v/native/user-memory`). With an older Node, it automatically obtains an isolated Node 24.16.0 runtime through npm.
+Plug Agent V once into Claude Code, Codex, and Antigravity—or launch per folder—with no daemon or sandbox required. With Node.js 24+ or npm (and util-linux `flock` on Linux), the native companion runs directly from source and stores readable `MEMORY.md` + `native-memory.json` + indexed `native-memory.sqlite` (FTS5 + knowledge graph) files locally (in `.agent-v/`, `--storage ~/Desktop/Agent-V-Memory`, and `~/.agent-v/native/user-memory`). With an older Node, it automatically obtains an isolated Node 24.16.0 runtime through npm.
 
 ```bash
 # One-time global plug-in (auto-detects whichever folder you open)
@@ -31,7 +31,7 @@ Plug Agent V once into Claude Code, Codex, and Antigravity—or launch per folde
 ~/agent-v/bin/agent-v native codex
 ```
 
-Replace `codex` with `claude` to launch Claude Code, `codex-project` to register a trusted Codex project for an existing host such as T3, or `antigravity` to configure the current Antigravity workspace. Native mode supports `semantic`, `episodic`, and `procedural` memories, resumable session checkpoints, project seeding (`native seed`), automatic dreaming consolidation (`native dream`), and optional bulk curation (`native review`). See [native setup, storage and shared T3](docs/NATIVE.md).
+Replace `codex` with `claude` to launch Claude Code, `codex-project` to register a trusted Codex project for an existing host such as T3, or `antigravity` to configure the current Antigravity workspace. Native mode supports `semantic`, `episodic`, and `procedural` memories with admission guardrails, contradiction detection, resumable session checkpoints and cross-agent `handoff_brief`, project seeding (`native seed`), automatic dreaming consolidation (`native dream`), knowledge-graph queries (`native graph`), and optional bulk curation (`native review`). See [native setup, storage and shared T3](docs/NATIVE.md).
 
 ## Managed engineering workflow
 

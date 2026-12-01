@@ -44,10 +44,11 @@ describe("native companion", () => {
     expect(replies.map(r => r.id)).toEqual([null, null, 1, 2, 3, 4, 5, 6, 7]);
     expect(replies[2].result.protocolVersion).toBe("2025-03-26");
     expect(replies[3].result.tools.map((t: { name: string }) => t.name)).toEqual([
-      "folder_context", "propose_learning", "memory_get", "memory_feedback", "checkpoint_session", "load_session", "finish_session", "seed_memory", "dream_memory",
+      "folder_context", "propose_learning", "memory_get", "memory_feedback", "checkpoint_session", "load_session", "finish_session", "seed_memory", "dream_memory", "memory_graph", "handoff_brief", "memory_review",
     ]);
     const record = JSON.parse(replies[4].result.content[0].text);
     expect(record.status).toBe("candidate");
+    expect(record.evaluation).toMatchObject({ decision: "stored", needsHumanReview: false });
     expect(JSON.parse(replies[5].result.content[0].text).entries).toEqual([]);
     expect(replies[6].error.code).toBe(-32602);
     expect(replies[7].result.isError).toBe(true);
@@ -61,7 +62,7 @@ describe("native companion", () => {
 
   it("serializes concurrent writers, scopes external storage by canonical folder and refuses damaged memory", async () => {
     const storage = join(root, "my data");
-    await Promise.all(Array.from({ length: 8 }, (_, i) => promisify(execFile)(cli, ["native", "--storage", storage, "propose", String(i), "test"], { cwd: folder, env })));
+    await Promise.all(Array.from({ length: 8 }, (_, i) => promisify(execFile)(cli, ["native", "--storage", storage, "propose", `Concurrent lesson ${i}`, "parallel test output"], { cwd: folder, env })));
     symlinkSync(folder, join(root, "alias"));
     const memory = new FolderMemory(join(root, "alias"), storage);
     expect(memory.context("", "candidate").total).toBe(8);
@@ -69,7 +70,7 @@ describe("native companion", () => {
     const file = join(memory.directory, "native-memory.json");
     const broken = JSON.stringify({ version: 1, folder: memory.folder, entries: [null] });
     writeFileSync(file, broken);
-    expect(() => memory.propose("a", "b")).toThrow(/format/);
+    expect(() => memory.propose("Valid lesson after corruption", "test evidence")).toThrow(/format/);
     expect(readFileSync(file, "utf8")).toBe(broken);
   });
 
@@ -141,6 +142,45 @@ describe("native companion", () => {
     expect(seeded.seeded.length).toBeGreaterThanOrEqual(2);
     const review = JSON.parse(native("review", "accept-all"));
     expect(review.acceptedCount).toBeGreaterThanOrEqual(2);
+  });
+
+  it("exposes memory_graph, handoff_brief, and memory_review over MCP and CLI", () => {
+    const req = (id: number, method: string, params = {}) => ({ jsonrpc: "2.0", id, method, params });
+    const call = (id: number, name: string, args = {}) => req(id, "tools/call", { name, arguments: args });
+    const first = JSON.parse(native("propose", "Always validate SQLite schemas before migration", "migration guide", JSON.stringify({
+      kind: "procedural",
+      category: "constraint",
+      priority: "important",
+      files: ["src/db.ts"],
+    })));
+    native("accept", first.id);
+
+    const replies = run(cli, ["native", "mcp"], [
+      JSON.stringify(req(1, "initialize", { protocolVersion: "2025-03-26" })),
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      JSON.stringify(call(2, "propose_learning", {
+        text: "Never validate SQLite schemas before migration",
+        evidence: "conflicting rule",
+        kind: "procedural",
+        category: "correction",
+      })),
+      JSON.stringify(call(3, "memory_graph", { query: "SQLite" })),
+      JSON.stringify(call(4, "handoff_brief", { goal: "Update SQLite schema", files: ["src/db.ts"] })),
+      JSON.stringify(call(5, "memory_review", {})),
+    ].join("\n")).trim().split("\n").map(line => JSON.parse(line));
+
+    const proposed = JSON.parse(replies[1].result.content[0].text);
+    expect(proposed.evaluation.decision).toBe("contradiction_flagged");
+    const graphRes = JSON.parse(replies[2].result.content[0].text);
+    expect(graphRes.edgeCount).toBeGreaterThan(0);
+    const briefRes = JSON.parse(replies[3].result.content[0].text);
+    expect(briefRes.bindingRules.some((e: { id: string }) => e.id === first.id)).toBe(true);
+    expect(briefRes.humanInvolvement.required).toBe(true);
+    const reviewRes = JSON.parse(replies[4].result.content[0].text);
+    expect(reviewRes.needsHumanReview.some((e: { id: string }) => e.id === proposed.id)).toBe(true);
+
+    expect(JSON.parse(native("graph", JSON.stringify({ query: "SQLite" }))).edgeCount).toBeGreaterThan(0);
+    expect(JSON.parse(native("handoff", "Update SQLite schema")).bindingRules.some((e: { id: string }) => e.id === first.id)).toBe(true);
   });
 });
 

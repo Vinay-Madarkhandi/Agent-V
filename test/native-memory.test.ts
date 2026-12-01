@@ -61,7 +61,7 @@ describe("native memory learning lifecycle", () => {
     expect(result.explanations[0].score).toBeGreaterThan(0);
     expect(result.observations[0]).toMatchObject({ status: "candidate", kind: "episodic" });
     expect(result.budget.usedChars).toBeLessThanOrEqual(6000);
-    accept("x".repeat(3500), "large note");
+    accept(Array.from({ length: 350 }, (_, i) => `item${i}`).join(" "), "large note");
     const bounded = memory.context("", "accepted", 0, { budgetChars: 1000 });
     expect(bounded.budget.usedChars).toBeLessThanOrEqual(1000);
     expect(bounded.excluded.some(e => e.reason.includes("budget"))).toBe(true);
@@ -161,5 +161,106 @@ describe("native memory learning lifecycle", () => {
     const second = memory.seed();
     expect(second.seeded.length).toBe(first.seeded.length);
     expect(memory.review().candidates.length).toBe(first.seeded.length);
+  });
+
+  it("enforces admission guardrails, blocks user-scope project leaks, and flags contradictions", () => {
+    const userDir = join(root, "personal-store");
+    memory = new FolderMemory(root, undefined, userDir);
+
+    expect(() => memory.propose("ok", "chat")).toThrow(/generic or trivial/);
+    expect(() => memory.propose("zzzzzz", "chat")).toThrow(/repetitive/);
+    const rawTrace = Array.from({ length: 26 }, (_, i) => `    at fn${i} (src/file${i}.ts:${i}:1)`).join("\n");
+    expect(() => memory.propose(rawTrace, "terminal output")).toThrow(/distilled lessons/);
+    expect(() => memory.propose("Inspect src/native/db.ts before editing FolderMemory", "codebase check", { scope: "user" })).toThrow(/project-specific terms/);
+
+    const allowedPersonal = memory.propose("Inspect src/native/db.ts before editing", "explicit override", { scope: "user", allowProjectTerms: true });
+    expect(allowedPersonal.scope).toBe("user");
+
+    const base = accept("Always run vitest before merging code changes", "CI workflow", { kind: "procedural", category: "constraint", priority: "important" });
+    expect(base.evaluation).toMatchObject({ decision: "stored", needsHumanReview: false });
+
+    const contradicting = memory.propose("Never run vitest before merging code changes", "hasty shortcut", { kind: "procedural", category: "correction" });
+    expect(contradicting.evaluation).toMatchObject({
+      decision: "contradiction_flagged",
+      needsHumanReview: true,
+      contradicts: [base.id],
+    });
+    expect(memory.review().needsHumanReview.some(c => c.id === contradicting.id)).toBe(true);
+  });
+
+  it("uses SQLite FTS5 stemming, knowledge-graph neighbors, and file staleness in recall", () => {
+    writeFileSync(join(root, "active-guide.ts"), "export const ok = true;\n");
+    const stemMatch = accept("Configure migration scripts carefully", "ops runbook", {
+      kind: "procedural",
+      files: ["active-guide.ts"],
+      tags: ["database"],
+    });
+    const graphNeighbor = accept("Verify SQLite schema checksums during deployment", "release checklist", {
+      kind: "procedural",
+      files: ["active-guide.ts"],
+      dependsOn: [stemMatch.id],
+    });
+    const staleEntry = accept("Configure migration scripts in missing legacy module", "old note", {
+      kind: "procedural",
+      files: ["deleted-legacy.ts"],
+    });
+
+    // Stemmed query ("configuring") matches "Configure" via FTS5 porter stemmer, and active file beats stale file.
+    const recalled = memory.context("configuring");
+    expect(recalled.indexedEngine).toBe("sqlite-fts5");
+    expect(recalled.queryMs).toBeGreaterThanOrEqual(0);
+    expect(recalled.entries.map(e => e.id)[0]).toBe(stemMatch.id);
+    expect(recalled.staleWarnings?.some(w => w.id === staleEntry.id)).toBe(true);
+
+    const graph = memory.graph({ id: graphNeighbor.id });
+    expect(graph.edges.some(e => e.rel === "depends_on" && e.dst === `entry:${stemMatch.id}`)).toBe(true);
+    expect(graph.edges.some(e => e.rel === "applies_to_file" && e.dst === "file:active-guide.ts")).toBe(true);
+    expect(graph.edges.some(e => e.rel === "related_to")).toBe(true);
+  });
+
+  it("assembles structured handoff briefs with binding rules, prior episodes, warnings, and human involvement", () => {
+    const rule = accept("Always preserve existing T3 accounts during setup", "user instruction", {
+      kind: "procedural",
+      category: "constraint",
+      priority: "important",
+    });
+    const fact = accept("SQLite WAL mode keeps native-memory.sqlite consistent across readers", "architecture check", {
+      kind: "semantic",
+      category: "fact",
+      files: ["src/native/db.ts"],
+    });
+    const flagged = memory.propose("Never preserve existing T3 accounts during setup", "conflicting claim", {
+      kind: "procedural",
+      category: "correction",
+    });
+    const session = memory.checkpoint({
+      title: "Migrate T3 setup checks",
+      summary: "Verified config merging",
+      nextSteps: ["Run live smoke check"],
+      handoff: {
+        fromAgent: "codex-worker",
+        toAgent: "antigravity-reviewer",
+        goal: "Verify T3 preservation",
+        warnings: ["Do not touch live credentials"],
+        touchedFiles: ["src/native/db.ts"],
+      },
+    });
+    const done = memory.finish({
+      sessionId: session.id,
+      expectedRevision: 1,
+      summary: "Finished additive T3 verification",
+      evidence: "vitest exited 0",
+      outcome: "success",
+    });
+    memory.decide(done.candidateIds![0], "accepted");
+
+    const brief = memory.handoffBrief({ goal: "Verify T3 accounts and SQLite WAL", files: ["src/native/db.ts"] });
+    expect(brief.bindingRules.some(e => e.id === rule.id)).toBe(true);
+    expect(brief.relevantKnowledge.some(e => e.id === fact.id)).toBe(true);
+    expect(brief.priorExperience.some(e => e.id === done.candidateIds![0])).toBe(true);
+    expect(brief.activeHandoff?.handoff?.fromAgent).toBe("codex-worker");
+    expect(brief.graphSummary.edgeCount).toBeGreaterThan(0);
+    expect(brief.humanInvolvement.required).toBe(true);
+    expect(brief.humanInvolvement.items.some(i => i.id === flagged.id)).toBe(true);
   });
 });
