@@ -68,7 +68,7 @@ async function main(args: string[]) {
     case "codex": case "claude": {
       const options = action === "codex"
         ? ["-c", `mcp_servers.${id}.command=${JSON.stringify(server.command)}`, "-c", `mcp_servers.${id}.args=${JSON.stringify(server.args)}`]
-        : ["--append-system-prompt", guidance, "--mcp-config", JSON.stringify(config)];
+        : ["--mcp-config", JSON.stringify(config), "--append-system-prompt", guidance];
       process.chdir(memory.folder);
       // exec preserves terminal job control. All client arguments are positional shell parameters.
       process.execve!("/bin/sh", ["sh", "-c", 'exec "$@"', "agent-v", action, ...options, ...args], process.env as Record<string, string>);

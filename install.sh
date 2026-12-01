@@ -15,6 +15,10 @@
 #   - launchd user agents for the background services (started by `agent-v start`, not by this script)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")" && pwd)"
+if [ "${1:-}" = "--native" ]; then
+  shift
+  exec "$REPO/bin/agent-v" native "$@"
+fi
 PIN() { sed -n "s/^  \"$1\": \"\(.*\)\",\{0,1\}$/\1/p" "$REPO/pins.json" | head -n 1; }
 NODE_PIN="$(PIN node)"
 say() { printf '%s\n' "$*"; }
@@ -32,9 +36,9 @@ done
 
 say "Agent V installer"
 OS="${AGENT_V_INSTALL_UNAME:-$(uname -s)}"; ARCH="$(uname -m)"
-[ "$OS" = "Darwin" ] || fail "Agent V's runtime supports macOS only (found $OS). Its worker isolation uses the macOS
+[ "$OS" = "Darwin" ] || fail "Agent V's managed runtime supports macOS only (found $OS). Its worker isolation uses the macOS
   sandbox (Seatbelt); on other systems it refuses to run workers rather than run them unconfined.
-  The website and documentation run anywhere (docker compose up -d)."
+  Use ./install.sh --native --help for the native Linux/macOS companion."
 say "  ok    macOS $(sw_vers -productVersion 2>/dev/null || echo ?) on $ARCH$([ "$ARCH" = arm64 ] || echo ' (validated on Apple Silicon only)')"
 # macOS privacy protection (TCC) stops launchd background services from reading Desktop, Documents, Downloads and
 # iCloud Drive, so the background services could not load Agent V from there.

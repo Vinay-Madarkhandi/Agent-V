@@ -1,0 +1,92 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { execFile, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { FolderMemory } from "../src/native/memory.ts";
+
+const cli = resolve(import.meta.dirname, "../bin/agent-v");
+let root: string, folder: string, env: NodeJS.ProcessEnv;
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "av native ")));
+  mkdirSync(join(root, ".codex"));
+  folder = join(root, "project space");
+  mkdirSync(folder);
+  env = { PATH: dirname(process.execPath) + ":" + process.env.PATH, HOME: root, CODEX_HOME: join(root, ".codex"),
+    CLAUDE_CONFIG_DIR: join(root, ".claude"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+function run(bin: string, args: string[], input?: string) {
+  const result = spawnSync(bin, args, { cwd: folder, env, input, encoding: "utf8", timeout: 25000 });
+  expect(result.status, result.stderr || result.error?.message).toBe(0);
+  return result.stdout;
+}
+const native = (...args: string[]) => run(cli, ["native", ...args]);
+
+describe("native companion", () => {
+  it("serves negotiated MCP, writes candidates, and retrieves reviewed context across launches", () => {
+    const req = (id: number, method: string, params = {}) => ({ jsonrpc: "2.0", id, method, params });
+    const call = (id: number, name: string, args = {}) => req(id, "tools/call", { name, arguments: args });
+    const replies = run(cli, ["native", "mcp"], [
+      "null", "{", JSON.stringify(req(1, "initialize", { protocolVersion: "2025-03-26" })),
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      ...[req(2, "tools/list"), call(3, "propose_learning", { text: "Use pnpm", evidence: "lockfile" }),
+        call(4, "folder_context"), call(5, "accept"), call(6, "propose_learning")].map(x => JSON.stringify(x)),
+    ].join("\n")).trim().split("\n").map(line => JSON.parse(line));
+    expect(replies.map(r => r.id)).toEqual([null, null, 1, 2, 3, 4, 5, 6]);
+    expect(replies[2].result.protocolVersion).toBe("2025-03-26");
+    expect(replies[3].result.tools.map((t: { name: string }) => t.name)).toEqual(["folder_context", "propose_learning"]);
+    const record = JSON.parse(replies[4].result.content[0].text);
+    expect(record.status).toBe("candidate");
+    expect(JSON.parse(replies[5].result.content[0].text).entries).toEqual([]);
+    expect(replies[6].error.code).toBe(-32602);
+    expect(replies[7].result.isError).toBe(true);
+    native("accept", record.id);
+    expect(JSON.parse(native("context", "accepted", "pnpm")).entries[0].id).toBe(record.id);
+    const second = JSON.parse(native("propose", "Use npm", "old documentation"));
+    native("reject", second.id);
+    expect(JSON.parse(native("context", "rejected")).entries[0].id).toBe(second.id);
+  });
+
+  it("serializes concurrent writers, scopes external storage by canonical folder and refuses damaged memory", async () => {
+    const storage = join(root, "my data");
+    await Promise.all(Array.from({ length: 8 }, (_, i) => promisify(execFile)(cli, ["native", "--storage", storage, "propose", String(i), "test"], { cwd: folder, env })));
+    symlinkSync(folder, join(root, "alias"));
+    const memory = new FolderMemory(join(root, "alias"), storage);
+    expect(memory.context("", "candidate").total).toBe(8);
+    expect(new FolderMemory(root, storage).context("", "candidate").total).toBe(0);
+    const file = join(memory.directory, "native-memory.json");
+    const broken = JSON.stringify({ version: 1, folder: memory.folder, entries: [null] });
+    writeFileSync(file, broken);
+    expect(() => memory.propose("a", "b")).toThrow(/format/);
+    expect(readFileSync(file, "utf8")).toBe(broken);
+  });
+
+  it("adds a workspace Antigravity definition and preserves unrelated configuration", () => {
+    const file = join(folder, ".agents", "mcp_config.json");
+    mkdirSync(dirname(file));
+    writeFileSync(file, JSON.stringify({ mcpServers: { other: { command: "other" } }, setting: 3 }));
+    native("antigravity");
+    native("antigravity");
+    const result = JSON.parse(readFileSync(file, "utf8"));
+    expect(result).toMatchObject({ setting: 3, mcpServers: { other: { command: "other" }, ...JSON.parse(native("config")).mcpServers } });
+    expect(result.mcpServers.agent_v_native.args).toContain(folder);
+    expect(() => native("--storage", root, "antigravity")).toThrow();
+  });
+});
+
+const installed = (bin: string) => spawnSync("sh", ["-c", 'command -v "$1"', "sh", bin]).status === 0;
+it.runIf(installed("codex"))("installed Codex parses launch overrides without a model", () => {
+  const result = JSON.parse(native("--storage", join(root, "external space"), "codex", "mcp", "get", "agent_v_native", "--json"));
+  expect(result.transport.args).toEqual(JSON.parse(native("--storage", join(root, "external space"), "config")).mcpServers.agent_v_native.args);
+  native("codex-project");
+  writeFileSync(join(root, ".codex", "config.toml"), `[projects.${JSON.stringify(folder)}]\ntrust_level="trusted"\n`);
+  expect(JSON.parse(run("codex", ["mcp", "get", "agent_v_native", "--json"])).transport.args).toContain(folder);
+});
+it.runIf(installed("claude"))("installed Claude parses launch options and connects to the generated server", () => {
+  expect(native("claude", "--version")).toMatch(/Claude Code/);
+  const server = JSON.parse(native("config")).mcpServers.agent_v_native;
+  run("claude", ["mcp", "add-json", "--scope", "local", "agent_v_native", JSON.stringify(server)]);
+  expect(run("claude", ["mcp", "get", "agent_v_native"])).toContain("Connected");
+});

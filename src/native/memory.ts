@@ -22,7 +22,9 @@ export class FolderMemory {
   private read(): Memory {
     const data = readJson<Memory>(join(this.directory, "native-memory.json"));
     if (data === undefined) return { version: 1, folder: this.folder, entries: [] };
-    if (data?.version !== 1 || data.folder !== this.folder || !Array.isArray(data.entries)) {
+    if (data?.version !== 1 || data.folder !== this.folder || !Array.isArray(data.entries) ||
+        !data.entries.every(e => e && typeof e.id === "string" && typeof e.text === "string" &&
+          typeof e.evidence === "string" && typeof e.created === "string" && ["candidate", "accepted", "rejected"].includes(e.status))) {
       throw new Error("unrecognized memory format or folder mismatch");
     }
     return data;

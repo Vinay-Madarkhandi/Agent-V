@@ -8,6 +8,10 @@ REPO="$(cd "$(dirname "$SELF")/.." && pwd)"
 # Native mode runs directly from this checkout with Node on PATH and no managed home.
 if [ "${1:-}" = native ]; then
   shift
+  if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' 2>/dev/null; then
+    echo "agent-v native requires Node.js 24+ on PATH (tested with 24.16.0). Run: npm exec --yes --package=node@24.16.0 -- $SELF native [options] COMMAND" >&2
+    exit 1
+  fi
   exec node --no-warnings "$REPO/src/native/main.ts" "$@"
 fi
 
