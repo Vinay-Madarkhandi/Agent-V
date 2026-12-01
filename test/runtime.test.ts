@@ -140,6 +140,16 @@ describe("T3 Code settings", () => {
     }
   });
 
+  it("updates this home's own provider while preserving metadata and every other account", () => {
+    const original = t3Settings(home, cfg(), { providerInstances: { personal: { driver: "codex" } } });
+    const providers = original.providerInstances as Record<string, Record<string, unknown>>;
+    providers.agentV.customMetadata = "preserved";
+    const updated = t3Settings(home, cfg({ node: "/new/node", api: { enabled: true, port: 18702 } }), original);
+    expect(updated.providerInstances).toMatchObject({ personal: { driver: "codex" }, agentV: { customMetadata: "preserved", config: { commandPath: "/new/node" } } });
+    expect(() => t3Settings(join(home, "different-home"), cfg(), original)).toThrow(/occupied/);
+    expect(t3SettingsProblems(null as never, "agentV")).toEqual(["T3 settings must be an object"]);
+  });
+
   it("launch the zero-quota demo engine only when the installation is configured for it", () => {
     const live = JSON.stringify(t3Settings(home, cfg()));
     const demo = JSON.stringify(t3Settings(home, cfg({ engine: "demo" })));

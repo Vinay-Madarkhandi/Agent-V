@@ -286,13 +286,19 @@ export function t3Settings(home: string, cfg: RuntimeConfig, existing: Record<st
     config: { source: "local", commandPath: cfg.node, commandArgs: engineArgs },
     environment: env,
   };
-  if (Object.hasOwn(providers, cfg.t3.providerId) && !isDeepStrictEqual(providers[cfg.t3.providerId], entry)) {
-    throw new RuntimeError("T3 provider id is occupied; select a fresh --t3-provider-id");
+  const previous = providers[cfg.t3.providerId] as typeof entry | undefined;
+  if (Object.hasOwn(providers, cfg.t3.providerId) && !isDeepStrictEqual(previous, entry)) {
+    const owned = previous?.driver === "acpRegistry" &&
+      Array.isArray(previous.config?.commandArgs) &&
+      previous.config.commandArgs.some(arg => arg === join(REPO, "src", "cli.ts") || arg === join(REPO, "examples", "zero-quota-demo", "demo-acp.ts")) &&
+      Array.isArray(previous.environment) && previous.environment.some(item => item?.name === "AGENT_V_HOME" && item.value === home);
+    if (!owned) throw new RuntimeError("T3 provider id is occupied; select a fresh --t3-provider-id");
   }
-  return { ...existing, providerInstances: { ...providers, [cfg.t3.providerId]: entry } };
+  return { ...existing, providerInstances: { ...providers, [cfg.t3.providerId]: { ...previous, ...entry } } };
 }
 
 export function t3SettingsProblems(settings: Record<string, unknown>, providerId: string): string[] {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return ["T3 settings must be an object"];
   const providers = settings.providerInstances as Record<string, { enabled?: boolean; driver?: string }> | undefined;
   const entry = providers?.[providerId];
   return entry?.enabled === true && entry.driver === "acpRegistry" ? [] : ["the Agent V provider is missing or disabled in T3"];

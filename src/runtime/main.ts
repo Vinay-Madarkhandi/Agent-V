@@ -130,6 +130,9 @@ async function setup(args: string[]): Promise<void> {
   let autostart = flags.has("autostart") ? true : flags.has("no-autostart") ? false : cfg.autostart;
 
   out(`Agent V setup${existing ? " (existing installation: current values are the defaults)" : ""}`);
+  if (!cfg.t3.enabled && ["t3-home", "t3-port", "t3-provider-id"].some(flag => flags.has(flag))) {
+    out("  T3 preferences are saved, but T3 is disabled. Add --t3 to enable managed T3 provisioning.");
+  }
   out(`  data location: ${home}`);
   const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
   const ask = async (q: string, def: string) => (rl ? (await rl.question(`  ${q} [${def}]: `)).trim() || def : def);
@@ -334,7 +337,9 @@ async function doctor(home: string, afterSetup = false): Promise<void> {
   if (cfg.t3.enabled) {
     existsSync(t3Binary(home, cfg)) ? ok(`T3 Code ${cfg.t3.version}`) : bad("T3 Code is not installed (agent-v setup)");
     const f = runtimePaths(home, cfg.t3.home).t3Settings;
-    const pr = existsSync(f) ? t3SettingsProblems(JSON.parse(readFileSync(f, "utf8")), cfg.t3.providerId) : ["T3 settings are missing (agent-v setup)"];
+    let pr: string[];
+    try { pr = existsSync(f) ? t3SettingsProblems(JSON.parse(readFileSync(f, "utf8")), cfg.t3.providerId) : ["T3 settings are missing (agent-v setup)"]; }
+    catch { pr = ["T3 settings are not valid JSON"]; }
     pr.length ? pr.forEach(bad) : ok("T3 Code: Agent V provider enabled");
   }
   for (const s of enabledServices(cfg)) {
