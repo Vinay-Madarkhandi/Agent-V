@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, symlinkSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderMemory } from "../src/native/memory.ts";
+import { NODE24_DIR, WARM_CACHE_HOME } from "./support/node24.ts";
 
 const cli = resolve(import.meta.dirname, "../bin/agent-v");
 let root: string, folder: string, env: NodeJS.ProcessEnv;
@@ -13,7 +14,7 @@ beforeEach(() => {
   mkdirSync(join(root, ".codex"));
   folder = join(root, "project space");
   mkdirSync(folder);
-  env = { PATH: dirname(process.execPath) + ":" + process.env.PATH, HOME: root, CODEX_HOME: join(root, ".codex"),
+  env = { PATH: NODE24_DIR + ":" + process.env.PATH, HOME: root, XDG_CACHE_HOME: WARM_CACHE_HOME, CODEX_HOME: join(root, ".codex"),
     CLAUDE_CONFIG_DIR: join(root, ".claude"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));

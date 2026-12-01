@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderMemory } from "../src/native/memory.ts";
+import { NODE24_DIR, WARM_CACHE_HOME } from "./support/node24.ts";
 import { runHook } from "../src/native/hooks.ts";
 import { isVerification, summarize } from "../src/native/working.ts";
 
@@ -13,8 +14,8 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "av hooks ")));
   folder = join(root, "project space");
   mkdirSync(join(folder, ".git"), { recursive: true });
-  env = { PATH: dirname(process.execPath) + ":" + process.env.PATH, HOME: root, CODEX_HOME: join(root, ".codex"),
-    CLAUDE_CONFIG_DIR: join(root, ".claude"), XDG_CACHE_HOME: join(tmpdir(), "av-hooks-test-cache"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+  env = { PATH: NODE24_DIR + ":" + process.env.PATH, HOME: root, CODEX_HOME: join(root, ".codex"),
+    CLAUDE_CONFIG_DIR: join(root, ".claude"), XDG_CACHE_HOME: WARM_CACHE_HOME, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

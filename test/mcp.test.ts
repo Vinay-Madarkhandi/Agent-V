@@ -8,6 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { NODE24 } from "./support/node24.ts";
 import { Journal } from "../src/journal.ts";
 import { DEFAULT_BUDGETS, defaultConfig, paths, type ProjectConfig, type SupervisorConfig } from "../src/config.ts";
 import { emptyTask, reduce, TASK_STATE_SCHEMA, type TaskState } from "../src/state.ts";
@@ -147,7 +148,7 @@ describe("Agent V MCP server (outer Claude Code session boundary)", () => {
   });
 
   it("refuses to run inside Agent V's own processes (recursion guard)", () => {
-    const r = spawnSync(process.execPath, ["--no-warnings", join(REPO, "src", "cli.ts"), "mcp"], { env: { ...process.env, SUPERVISOR_HOME: home, AGENT_V_INTERNAL: "1" }, input: "", encoding: "utf8" });
+    const r = spawnSync(NODE24, ["--no-warnings", join(REPO, "src", "cli.ts"), "mcp"], { env: { ...process.env, SUPERVISOR_HOME: home, AGENT_V_INTERNAL: "1" }, input: "", encoding: "utf8" });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("recursion guard");
   });
@@ -156,7 +157,7 @@ describe("Agent V MCP server (outer Claude Code session boundary)", () => {
 describe("agent-v claude: the real Claude Code CLI with Agent V connected", () => {
   it("enforces with Claude Code's own mechanisms: fail-closed sandbox without escape, write-protection of state, source and repository, read-protection of credentials", () => {
     const repo = gitRepo();
-    const cfg = { ...defaultRuntimeConfig(), node: process.execPath, uvx: "/usr/bin/true" };
+    const cfg = { ...defaultRuntimeConfig(), node: NODE24, uvx: "/usr/bin/true" };
     const plan = claudeSessionPlan(home, cfg, repo, repo);
     const s = plan.settings as { sandbox: Record<string, unknown> & { filesystem: { denyWrite: string[]; denyRead: string[] } }; permissions: { deny: string[]; ask: string[]; allow: string[] } };
     expect(s.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false });
@@ -171,7 +172,7 @@ describe("agent-v claude: the real Claude Code CLI with Agent V connected", () =
 
   it("execs the unmodified claude binary with the session settings, MCP config and plugin, passing the engineer's arguments through", () => {
     const h = mkdtempSync(join(tmpdir(), "av-claude-home-"));
-    saveRuntimeConfig(h, { ...defaultRuntimeConfig(), node: process.execPath, uvx: "/usr/bin/true" });
+    saveRuntimeConfig(h, { ...defaultRuntimeConfig(), node: NODE24, uvx: "/usr/bin/true" });
     writeFileSync(join(h, "config.json"), JSON.stringify(defaultConfig()));
     const stub = join(h, "claude-stub.sh");
     writeFileSync(stub, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$AGENT_V_HOME/argv.txt\"\necho \"$AGENT_V_OUTER_SESSION\" > \"$AGENT_V_HOME/env.txt\"\n");

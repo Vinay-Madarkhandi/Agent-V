@@ -180,6 +180,6 @@ npx vitest run test/native-memory.test.ts test/native.test.ts test/native-hooks.
 npx vitest run test/runtime.test.ts -t 'T3 Code settings'
 ```
 
-`test/native-hooks.test.ts` covers the hook handler: SessionStart output, directive capture and recall, edit and bash recording, credential exclusion, SessionEnd outcomes and recovery lessons, PreCompact checkpoints, fail-safe behavior on bad input, and the idempotent, preserving `settings.json` merge with `--no-hooks`.
+`test/native-hooks.test.ts` covers the hook handler: SessionStart output, directive capture and recall, edit and bash recording, credential exclusion, SessionEnd outcomes and recovery lessons, PreCompact checkpoints, fail-safe behavior on bad input, and the idempotent, preserving `settings.json` merge with `--no-hooks`. Native tests that spawn the launcher or TypeScript children use one Node 24 and one pre-warmed `XDG_CACHE_HOME` prepared by `test/support/global-setup.ts`, so the suite behaves the same when vitest runs on an older default Node (otherwise each launcher call cold-resolves Node 24 and `process.execPath` cannot load `.ts` files).
 
 The Codex and Claude client tests run when the corresponding executable is installed. The full `npm test` suite also exercises the managed macOS workflow.
