@@ -1,12 +1,14 @@
 import { findSecret } from "../util/misc.ts";
 export const KINDS = ["semantic", "episodic", "procedural"] as const;
 export const STATUSES = ["candidate", "accepted", "rejected", "superseded", "invalidated"] as const;
+export const ORIGINS = ["human", "outcome", "consolidated", "observed"] as const;
 export type Kind = typeof KINDS[number];
 export type Status = typeof STATUSES[number];
+export type Origin = typeof ORIGINS[number];
 export type Scope = "folder" | "user";
 export interface Entry {
   id: string; text: string; evidence: string; status: Status; created: string; decided?: string;
-  kind: Kind; scope: Scope; key?: string; tags: string[]; priority: "normal" | "important";
+  kind: Kind; scope: Scope; origin?: Origin; key?: string; tags: string[]; priority: "normal" | "important";
   expiresAt?: string; supersedes?: string; supersededBy?: string; reason?: string;
   support: { evidence: string; at: string; sessionId?: string }[];
   feedback: { outcome: "useful" | "unhelpful" | "contradicted"; evidence: string; at: string }[];

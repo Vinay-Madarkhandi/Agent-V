@@ -78,7 +78,7 @@ describe("native memory learning lifecycle", () => {
     expect(memory.get(candidate.id).status).toBe("candidate");
   });
 
-  it("shares only explicitly personal knowledge between folders and exposes conflicting preferences", () => {
+  it("shares only explicitly personal knowledge between folders and lets folder preferences override personal ones", () => {
     const other = join(root, "other"), user = join(root, "personal"); mkdirSync(other);
     memory = new FolderMemory(root, undefined, user);
     const personal = accept("Use concise answers", "explicit preference", { kind: "procedural", scope: "user", key: "response-style", priority: "important" });
@@ -87,9 +87,20 @@ describe("native memory learning lifecycle", () => {
     expect(second.context().entries.map(e => e.id)).toEqual([personal.id]);
     expect(new FolderMemory(other).context().entries).toEqual([]);
     const local = second.propose("Use detailed answers", "project-specific request", { key: "response-style" }); second.decide(local.id, "accepted");
-    expect(second.context().conflicts[0].ids).toEqual(expect.arrayContaining([personal.id, local.id]));
-    expect(second.context().entries).toEqual([]);
+    expect(second.context().entries.map(e => e.id)).toEqual([local.id]);
+    expect(second.context().overrides[0]).toEqual({ key: "response-style", winnerId: local.id, overriddenId: personal.id });
+    expect(second.context().excluded.some(e => e.reason.includes("overridden"))).toBe(true);
     expect(() => new FolderMemory(other).propose("Shared preference", "source", { scope: "user" })).toThrow(/user memory/);
+    expect(readFileSync(join(second.directory, "MEMORY.md"), "utf8")).toContain("Use detailed answers");
+  });
+
+  it("weights recency, support and feedback in salience ranking while preserving important rules", () => {
+    const oldEntry = accept("Use vitest for unit testing", "old session");
+    const freshEntry = accept("Use vitest for integration testing", "recent session");
+    memory.feedback(oldEntry.id, "unhelpful", "outdated workflow");
+    memory.feedback(freshEntry.id, "useful", "saved debugging time");
+    const ranked = memory.context("vitest testing").entries;
+    expect(ranked.map(e => e.id)).toEqual([freshEntry.id, oldEntry.id]);
   });
 
   it("resumes non-coding work, detects competing writers, and records completion plus lessons exactly once", () => {

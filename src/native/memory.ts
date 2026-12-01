@@ -50,7 +50,7 @@ export class FolderMemory {
           previous.status = "superseded"; previous.supersededBy = entry.id;
         }
       }
-      entry.status = status; entry.decided = new Date().toISOString(); return entry;
+      entry.status = status; entry.origin = "human"; entry.decided = new Date().toISOString(); return entry;
     });
   }
   invalidate(id: string, reason: unknown) {
