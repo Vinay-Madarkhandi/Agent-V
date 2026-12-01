@@ -400,19 +400,59 @@ describe("human-like memory and career growth", () => {
     expect(memory.get(kept.id).status).toBe("candidate");
   });
 
+  const lesson = (text: string, sessionId: string, tags: string[] = ["recovery"]) =>
+    memory.propose(text, `lesson from ${sessionId}`, { kind: "episodic", category: "episode", tags: ["auto-captured", ...tags], sessionId });
+  const patternsOf = () => (JSON.parse(readFileSync(file(), "utf8")) as Document).entries.filter(e => e.tags.includes("generalized"));
+
   it("generalizes recurring episodes into one procedural candidate without duplicating", () => {
-    for (const n of [1, 2, 3]) session("Fix flaky build cache", "Recovered by clearing the build cache directory", "success");
-    edit(doc => doc.entries.forEach((e: any) => { if (e.kind === "episodic") e.tags = ["recovery"]; }));
+    for (const n of [1, 2, 3]) lesson(`Flaky build cache variant ${n} was resolved by clearing the build cache directory`, `s${n}`);
     const first = memory.dream();
     expect(first.generalized).toBe(1);
-    const doc = JSON.parse(readFileSync(file(), "utf8")) as Document;
-    const patterns = doc.entries.filter(e => e.key?.startsWith("pattern:"));
+    const patterns = patternsOf();
     expect(patterns).toHaveLength(1);
     expect(patterns[0]).toMatchObject({ kind: "procedural", tags: ["generalized"] });
+    expect(patterns[0].key).toBe(`pattern:${patterns[0].dependsOn![0]}`);
     expect(patterns[0].text).toMatch(/^Recurring pattern across 3 sessions/);
     expect(patterns[0].dependsOn).toHaveLength(3);
     expect(memory.dream().generalized).toBe(0);
-    expect(JSON.parse(readFileSync(file(), "utf8")).entries.filter((e: Entry) => e.key?.startsWith("pattern:"))).toHaveLength(1);
+    expect(patternsOf()).toHaveLength(1);
+  });
+
+  it("keeps one pattern with growing support as sessions accumulate", () => {
+    for (let n = 1; n <= 8; n++) {
+      lesson(`Flaky build cache variant ${n} was resolved by clearing the build cache directory`, `s${n}`);
+      memory.dream();
+    }
+    const patterns = patternsOf();
+    expect(patterns).toHaveLength(1);
+    expect(new Set(patterns[0].support.map(x => x.sessionId))).toEqual(new Set(Array.from({ length: 8 }, (_, i) => `s${i + 1}`)));
+    expect(patterns[0].text).toMatch(/^Recurring pattern across 8 sessions/);
+    expect(patterns[0].dependsOn!.length).toBeLessThanOrEqual(12);
+  });
+
+  it("never promotes a generalized pattern through the outcome path", () => {
+    const ok = session("Real work", "done", "success") as { id: string };
+    lesson("Flaky build cache variant 1 was resolved by clearing the build cache directory", ok.id);
+    for (const n of [2, 3]) lesson(`Flaky build cache variant ${n} was resolved by clearing the build cache directory`, `s${n}`);
+    const dreamed = memory.dream();
+    expect(dreamed.generalized).toBe(1);
+    expect(patternsOf()[0]).toMatchObject({ status: "accepted", origin: "consolidated", authority: "consolidated" });
+  });
+
+  it("keeps a repeated user correction as a candidate that needs human review", () => {
+    for (let n = 1; n <= 4; n++) lesson(`The user may have corrected the agent: "no, that's wrong, fix widget bug ${n}"`, `c${n}`, ["user-correction"]);
+    for (let i = 0; i < 2; i++) memory.dream();
+    const [pattern] = patternsOf();
+    expect(pattern.status).toBe("candidate");
+    expect(pattern.tags).toContain("user-correction");
+    expect(pattern.evaluation).toMatchObject({ needsHumanReview: true, reason: "User repeatedly corrected this across 4 sessions; confirm as a rule?" });
+    expect(memory.review().needsHumanReview.map(c => c.id)).toContain(pattern.id);
+  });
+
+  it("never generalizes session-summary episodes", () => {
+    for (const n of [1, 2, 3, 4]) session("Fix flaky build cache", "Recovered by clearing the build cache directory", "success");
+    expect(memory.dream().generalized).toBe(0);
+    expect(patternsOf()).toHaveLength(0);
   });
 
   it("dreams only when due", () => {

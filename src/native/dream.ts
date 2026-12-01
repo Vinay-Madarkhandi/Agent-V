@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { jaccard } from "../util/misc.ts";
 import { normalized, tokens, type Document, type Entry } from "./model.ts";
 import { retention } from "./retrieval.ts";
@@ -67,9 +67,17 @@ function nearDuplicate(a: Entry, b: Entry, aTokens: Set<string>, bTokens: Set<st
 
 const GENERIC_TOKENS = new Set("task outcome success failure partial session when failed resolved by ran command".split(" "));
 
-/** Cluster live episodic entries and distil recurring patterns into new candidates. Returns the number created. */
+const PATTERN_DEPENDS_CAP = 12;
+const CORRECTION_REVIEW_REASON = (n: number) => `User repeatedly corrected this across ${n} sessions; confirm as a rule?`;
+
+/**
+ * Cluster live lesson episodes (never session summaries) and distil recurring patterns.
+ * A pattern keeps one identity: later runs update the live pattern whose dependsOn intersects the cluster.
+ * Returns the number of new patterns created.
+ */
 function generalizeEpisodes(data: Document, now: string): number {
-  const episodes = data.entries.filter(e => e.kind === "episodic" && (e.status === "candidate" || e.status === "accepted"))
+  const episodes = data.entries
+    .filter(e => e.kind === "episodic" && (e.status === "candidate" || e.status === "accepted") && !e.key?.startsWith("session:") && !e.tags.includes("generalized"))
     .sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
   const toks = new Map(episodes.map(e => [e.id, new Set(tokens(e.text).filter(t => !GENERIC_TOKENS.has(t)))]));
   const related = (a: Entry, b: Entry) =>
@@ -81,31 +89,50 @@ function generalizeEpisodes(data: Document, now: string): number {
     if (home) home.push(e); else clusters.push([e]);
   }
   const keys = new Set(data.entries.flatMap(e => e.key ? [e.key] : []));
+  const createdAt = new Map(data.entries.map(e => [e.id, e.created]));
+  const patterns = data.entries.filter(e => e.tags.includes("generalized") && (e.status === "candidate" || e.status === "accepted"));
   let created = 0;
   for (const cluster of clusters) {
     const sessionIds = new Set(cluster.flatMap(e => e.support.flatMap(s => s.sessionId ? [s.sessionId] : [])));
     if (sessionIds.size < 3) continue;
-    const ids = cluster.map(e => e.id).sort();
-    const key = `pattern:${createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 16)}`;
-    if (keys.has(key)) continue;
+    const ids = cluster.map(e => e.id);
     const recovery = cluster.some(e => e.tags.includes("recovery"));
+    const corrected = cluster.some(e => e.tags.includes("user-correction"));
     const best = cluster.slice().sort((a, b) => b.support.length - a.support.length || a.created.localeCompare(b.created))[0];
-    const support = [...sessionIds].map(sessionId => {
-      const s = cluster.flatMap(e => e.support).find(x => x.sessionId === sessionId)!;
-      return { evidence: s.evidence, at: now, sessionId };
-    });
+    const evidenceFor = (sessionId: string) => cluster.flatMap(e => e.support).find(x => x.sessionId === sessionId)!.evidence;
     const files = [...new Set(cluster.flatMap(e => e.files ?? []))].slice(0, 20);
-    const kind = recovery ? "procedural" : "semantic";
-    const body = `Recurring pattern across ${sessionIds.size} sessions: ${best.text}`.slice(0, 600);
-    const evidence = `Generalized during dreaming from episodes ${ids.join(", ")}`.slice(0, 2000);
-    data.entries.push({
-      id: randomUUID(), text: body, evidence, status: "candidate", created: now, kind,
-      category: recovery ? "procedure" : "fact", authority: "consolidated", scope: cluster[0].scope,
-      origin: "consolidated", key, tags: ["generalized"], priority: "normal",
-      ...(files.length ? { files } : {}), dependsOn: ids.slice(0, 12), support, feedback: [],
-    });
-    keys.add(key);
-    created++;
+
+    let pattern = patterns.find(p => (p.dependsOn ?? []).some(id => ids.includes(id)));
+    if (!pattern) {
+      const key = `pattern:${cluster[0].id}`;
+      if (keys.has(key)) continue;
+      pattern = {
+        id: randomUUID(), text: "", evidence: "", status: "candidate", created: now,
+        kind: recovery ? "procedural" : "semantic", category: recovery ? "procedure" : "fact",
+        authority: "consolidated", scope: cluster[0].scope, origin: "consolidated", key,
+        tags: ["generalized"], priority: "normal", dependsOn: [], support: [], feedback: [],
+      };
+      data.entries.push(pattern);
+      patterns.push(pattern);
+      keys.add(key);
+      created++;
+    }
+    const known = new Set(pattern.support.flatMap(s => s.sessionId ? [s.sessionId] : []));
+    for (const sessionId of sessionIds) if (!known.has(sessionId)) pattern.support.push({ evidence: evidenceFor(sessionId), at: now, sessionId });
+    const total = new Set(pattern.support.flatMap(s => s.sessionId ? [s.sessionId] : [])).size;
+    const merged = [...new Set([...(pattern.dependsOn ?? []), ...ids])]
+      .sort((a, b) => (createdAt.get(a) ?? "").localeCompare(createdAt.get(b) ?? "") || a.localeCompare(b));
+    pattern.dependsOn = merged.slice(-PATTERN_DEPENDS_CAP);
+    pattern.text = `Recurring pattern across ${total} sessions: ${best.text}`.slice(0, 600);
+    pattern.evidence = `Generalized during dreaming from episodes ${pattern.dependsOn.join(", ")}`.slice(0, 2000);
+    if (files.length) pattern.files = [...new Set([...(pattern.files ?? []), ...files])].slice(0, 20);
+    if (corrected) {
+      if (!pattern.tags.includes("user-correction")) pattern.tags = [...pattern.tags, "user-correction"].sort();
+      pattern.evaluation = {
+        decision: "stored", score: pattern.evaluation?.score ?? 0, flags: [...new Set([...(pattern.evaluation?.flags ?? []), "user-correction"])],
+        needsHumanReview: true, reason: CORRECTION_REVIEW_REASON(total),
+      };
+    }
   }
   return created;
 }
@@ -184,7 +211,7 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
 
     // A passing session verifies work, not a guessed interpretation of what the user meant.
     const unverifiedSignal = entry.tags.includes("user-correction");
-    const fromSuccess = !unverifiedSignal && entry.support.some(s => s.sessionId && successSessions.has(s.sessionId));
+    const fromSuccess = !unverifiedSignal && !entry.tags.includes("generalized") && entry.support.some(s => s.sessionId && successSessions.has(s.sessionId));
     const uniqueSessions = new Set(entry.support.flatMap(s => s.sessionId ? [s.sessionId] : [])).size;
     if (fromSuccess || (uniqueSessions >= 2 && unhelpful === 0)) {
       entry.status = "accepted";
