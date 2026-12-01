@@ -32,9 +32,9 @@ describe("native companion", () => {
       "null", "{", JSON.stringify(req(1, "initialize", { protocolVersion: "2025-03-26" })),
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
       ...[req(2, "tools/list"), call(3, "propose_learning", { text: "Use pnpm", evidence: "lockfile" }),
-        call(4, "folder_context"), call(5, "accept"), call(6, "propose_learning")].map(x => JSON.stringify(x)),
+        call(4, "folder_context"), call(5, "accept"), call(6, "propose_learning"), call(7, "propose_learning", { text: "x", evidence: "y", status: "accepted" })].map(x => JSON.stringify(x)),
     ].join("\n")).trim().split("\n").map(line => JSON.parse(line));
-    expect(replies.map(r => r.id)).toEqual([null, null, 1, 2, 3, 4, 5, 6]);
+    expect(replies.map(r => r.id)).toEqual([null, null, 1, 2, 3, 4, 5, 6, 7]);
     expect(replies[2].result.protocolVersion).toBe("2025-03-26");
     expect(replies[3].result.tools.map((t: { name: string }) => t.name)).toEqual(["folder_context", "propose_learning"]);
     const record = JSON.parse(replies[4].result.content[0].text);
@@ -42,6 +42,7 @@ describe("native companion", () => {
     expect(JSON.parse(replies[5].result.content[0].text).entries).toEqual([]);
     expect(replies[6].error.code).toBe(-32602);
     expect(replies[7].result.isError).toBe(true);
+    expect(replies[8].result.isError).toBe(true);
     native("accept", record.id);
     expect(JSON.parse(native("context", "accepted", "pnpm")).entries[0].id).toBe(record.id);
     const second = JSON.parse(native("propose", "Use npm", "old documentation"));
@@ -80,7 +81,13 @@ const installed = (bin: string) => spawnSync("sh", ["-c", 'command -v "$1"', "sh
 it.runIf(installed("codex"))("installed Codex parses launch overrides without a model", () => {
   const result = JSON.parse(native("--storage", join(root, "external space"), "codex", "mcp", "get", "agent_v_native", "--json"));
   expect(result.transport.args).toEqual(JSON.parse(native("--storage", join(root, "external space"), "config")).mcpServers.agent_v_native.args);
+  mkdirSync(join(folder, ".codex"));
+  const file = join(folder, ".codex", "config.toml");
+  const original = '# preserve formatting\n[mcp_servers.other]\ncommand = "other"\n';
+  writeFileSync(file, original);
   native("codex-project");
+  native("codex-project");
+  expect(readFileSync(file, "utf8").startsWith(original)).toBe(true);
   writeFileSync(join(root, ".codex", "config.toml"), `[projects.${JSON.stringify(folder)}]\ntrust_level="trusted"\n`);
   expect(JSON.parse(run("codex", ["mcp", "get", "agent_v_native", "--json"])).transport.args).toContain(folder);
 });

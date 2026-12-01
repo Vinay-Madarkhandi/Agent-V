@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { readJson, writeJson } from "../util/fs.ts";
 import { withFileLock } from "../util/lock.ts";
 import { serveTools } from "../mcp/stdio.ts";
 import { FolderMemory } from "./memory.ts";
+import { registerCodexProject } from "./codex-project.ts";
 import { guidance, memoryTools } from "./tools.ts";
 
 const usage = `agent-v native [--folder DIR] [--storage DIR] COMMAND
@@ -56,15 +57,7 @@ async function main(args: string[]) {
       });
       return console.log(path);
     }
-    case "codex-project": {
-      const file = join(memory.folder, ".codex", "config.toml");
-      const block = `[mcp_servers.${id}]\ncommand = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}\n`;
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-      if (existsSync(file)) {
-        if (readFileSync(file, "utf8") !== block) throw new Error(`existing Codex project config; merge this table manually:\n${block}`);
-      } else writeFileSync(file, block, { flag: "wx", mode: 0o600 });
-      return console.log(file);
-    }
+    case "codex-project": return console.log(registerCodexProject(memory.folder, id, server));
     case "codex": case "claude": {
       if (action === "codex" && args.some(arg => arg === "--cd" || arg.startsWith("--cd=") || arg.startsWith("-C"))) {
         throw new Error("use agent-v native --folder DIR codex so the client and memory open the same folder");
