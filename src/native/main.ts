@@ -93,25 +93,41 @@ const HOOK_EVENTS: { event: string; matcher?: string; timeout: number; async?: b
 ];
 
 const shellQuote = (value: string) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
-const isOurHook = (hook: unknown) => object(hook) && typeof hook.command === "string" && hook.command.includes(" native ") && hook.command.endsWith(" hook");
+/** Our hook commands start with this checkout's launcher (shell-quoted or not), carry the `native` subcommand and end in `hook`. */
+const isOurHook = (hook: unknown) => {
+  if (!object(hook) || typeof hook.command !== "string") return false;
+  const command = hook.command;
+  const launched = [launcher, shellQuote(launcher)].some(l => command.startsWith(l + " "));
+  return launched && command.includes(" native ") && command.endsWith(" hook");
+};
+
+/** Pure merge of Agent V's lifecycle hooks into parsed Claude settings; throws on a malformed shape. */
+function withClaudeHooks(existing: unknown, command: string): Record<string, unknown> {
+  if (!object(existing) || ("hooks" in existing && !object(existing.hooks))) throw new Error("invalid Claude settings");
+  const hooks: Record<string, unknown> = { ...(existing.hooks as Record<string, unknown> | undefined) };
+  for (const { event, matcher, timeout, async } of HOOK_EVENTS) {
+    const current = hooks[event];
+    if (current !== undefined && !Array.isArray(current)) throw new Error(`invalid Claude settings hooks.${event}`);
+    const kept = (current ?? []).flatMap((group: unknown) => {
+      if (!object(group) || !Array.isArray(group.hooks)) return [group];
+      const rest = group.hooks.filter(h => !isOurHook(h));
+      return rest.length ? [{ ...group, hooks: rest }] : [];
+    });
+    hooks[event] = [...kept, { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command, timeout, ...(async ? { async: true } : {}) }] }];
+  }
+  return { ...existing, hooks };
+}
+
+/** Read-only check that a settings file can be merged, so setup can fail before writing anything. */
+function validateClaudeHooks(path: string, command: string): void {
+  withClaudeHooks(existsSync(path) ? readJson<unknown>(path) : {}, command);
+}
 
 /** Merge Agent V's lifecycle hooks into a Claude settings file, preserving every other setting and hook. */
 function mergeClaudeHooks(path: string, command: string): string {
   withFileLock(path + ".agent-v.lock", "configure Claude hooks", () => {
     const existing = existsSync(path) ? readJson<unknown>(path) : {};
-    if (!object(existing) || ("hooks" in existing && !object(existing.hooks))) throw new Error("invalid Claude settings");
-    const hooks: Record<string, unknown> = { ...(existing.hooks as Record<string, unknown> | undefined) };
-    for (const { event, matcher, timeout, async } of HOOK_EVENTS) {
-      const current = hooks[event];
-      if (current !== undefined && !Array.isArray(current)) throw new Error(`invalid Claude settings hooks.${event}`);
-      const kept = (current ?? []).flatMap((group: unknown) => {
-        if (!object(group) || !Array.isArray(group.hooks)) return [group];
-        const rest = group.hooks.filter(h => !isOurHook(h));
-        return rest.length ? [{ ...group, hooks: rest }] : [];
-      });
-      hooks[event] = [...kept, { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command, timeout, ...(async ? { async: true } : {}) }] }];
-    }
-    const next = { ...existing, hooks };
+    const next = withClaudeHooks(existing, command);
     if (!isDeepStrictEqual(next, existing)) writeJson(path, next);
   });
   return path;
@@ -262,11 +278,11 @@ async function main(args: string[]) {
           const claudePath = workspace
             ? join(memory.folder, ".mcp.json")
             : (process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : join(homedir(), ".claude.json"));
+          const settingsPath = workspace ? join(memory.folder, ".claude", "settings.json") : join(claudeDir, "settings.json");
+          const hookCommand = [setupServer.command, ...setupServer.args.slice(0, -1), "hook"].map(shellQuote).join(" ");
+          if (!noHooks) validateClaudeHooks(settingsPath, hookCommand);
           configured.claude = mergeJsonMcp(claudePath, id, setupServer);
-          if (!noHooks) {
-            const hookCommand = [setupServer.command, ...setupServer.args.slice(0, -1), "hook"].map(shellQuote).join(" ");
-            hooksConfigured.claude = mergeClaudeHooks(workspace ? join(memory.folder, ".claude", "settings.json") : join(claudeDir, "settings.json"), hookCommand);
-          }
+          if (!noHooks) hooksConfigured.claude = mergeClaudeHooks(settingsPath, hookCommand);
           if (!noInstructions) {
             instructionsConfigured.claude = upsertFencedBlock(workspace ? join(memory.folder, "CLAUDE.md") : join(claudeDir, "CLAUDE.md"));
           }

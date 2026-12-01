@@ -173,6 +173,27 @@ describe("native Claude Code hooks", () => {
       expect(ours(JSON.parse(first))).toHaveLength(7);
     });
 
+    it("leaves a foreign hook that merely looks similar untouched", () => {
+      mkdirSync(join(root, ".claude"), { recursive: true });
+      const foreign = { type: "command", command: "foo native bar hook" };
+      writeFileSync(settingsPath(), JSON.stringify({ hooks: { Stop: [{ hooks: [foreign] }] } }));
+      setup();
+      setup();
+      const stop = JSON.parse(readFileSync(settingsPath(), "utf8")).hooks.Stop;
+      expect(stop[0].hooks).toEqual([foreign]);
+      expect(stop).toHaveLength(2);
+    });
+
+    it("writes nothing for claude when the settings file is malformed", () => {
+      mkdirSync(join(root, ".claude"), { recursive: true });
+      const bad = JSON.stringify({ hooks: { Stop: "not-an-array" } });
+      writeFileSync(settingsPath(), bad);
+      const result = spawnSync(cli, ["native", "setup", "claude"], { cwd: folder, env, encoding: "utf8", timeout: 60000 });
+      expect(result.status).not.toBe(0);
+      expect(readFileSync(settingsPath(), "utf8")).toBe(bad);
+      expect(readdirSync(join(root, ".claude")).filter(f => !f.endsWith(".lock")).sort()).toEqual(["settings.json"]);
+    });
+
     it("--no-hooks skips hook installation", () => {
       const result = setup("--no-hooks");
       expect(result.hooks).toBeUndefined();
