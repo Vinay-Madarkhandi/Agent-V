@@ -1,0 +1,273 @@
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import type { FolderMemory } from "./memory.ts";
+import {
+  appendWorking, clearWorking, readWorking, relPath, resolveProjectFolder, scrub, storeDirFor, summarize,
+  type WorkingRecord,
+} from "./working.ts";
+
+export interface HookOptions { folder?: string; storage?: string; userMemory?: string; noUserMemory?: boolean }
+type Input = Record<string, unknown>;
+type Lifecycle = { dreamIfDue?: (hours: number) => unknown; recordRecall?: (ids: string[]) => unknown };
+
+const CHECKPOINT_THROTTLE_MS = 120_000;
+const WEAK_REASON = /^(salient|recent|important) context$/;
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const obj = (v: unknown): Input => (v && typeof v === "object" && !Array.isArray(v) ? v as Input : {});
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 3) + "..." : s);
+
+async function openMemory(folder: string, opts: HookOptions): Promise<FolderMemory> {
+  const { FolderMemory } = await import("./memory.ts");
+  const probe = new FolderMemory(folder, opts.storage);
+  const fallback = join(homedir(), ".agent-v", "native", "user-memory");
+  const user = opts.noUserMemory ? undefined : (opts.userMemory ?? (resolve(fallback) === probe.directory ? undefined : fallback));
+  return user ? new FolderMemory(folder, opts.storage, user) : probe;
+}
+
+function log(storeDir: string, event: string, error: unknown) {
+  try {
+    const path = join(storeDir, "hooks.log");
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const msg = scrub(error instanceof Error ? error.message : String(error), 300);
+    appendFileSync(path, `${new Date().toISOString()} ${event || "unknown"} ${msg}\n`, { mode: 0o600 });
+  } catch { /* unwritable folder: stay silent */ }
+}
+
+/** Run one hook invocation. Never throws; returns the stdout payload (if any). */
+export async function runHook(raw: string, opts: HookOptions = {}): Promise<string | undefined> {
+  let storeDir = "";
+  let event = "";
+  try {
+    const input = JSON.parse(raw) as Input;
+    if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+    event = str(input.hook_event_name);
+    const folder = opts.folder ?? resolveProjectFolder(str(input.cwd) || process.cwd());
+    storeDir = storeDirFor(folder, opts.storage);
+    const sid = str(input.session_id) || "unknown";
+    switch (event) {
+      case "PostToolUse": case "PostToolUseFailure": return void postToolUse(storeDir, folder, sid, input, event === "PostToolUseFailure");
+      case "SessionStart": return await sessionStart(await openMemory(folder, opts), storeDir, sid, input);
+      case "UserPromptSubmit": return await userPrompt(await openMemory(folder, opts), storeDir, sid, input);
+      case "Stop": return void checkpointNow(await openMemory(folder, opts), storeDir, sid, false);
+      case "PreCompact": return void checkpointNow(await openMemory(folder, opts), storeDir, sid, true);
+      case "SessionEnd": return void sessionEnd(await openMemory(folder, opts), storeDir, sid);
+      default: return undefined;
+    }
+  } catch (error) {
+    if (storeDir) log(storeDir, event, error);
+    return undefined;
+  }
+}
+
+const context = (event: string, additionalContext: string) =>
+  JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } });
+
+const bullet = (e: { id: string; text: string; kind?: string; category?: string }) =>
+  `- [${e.kind ?? "memory"}/${e.category ?? "fact"}] ${clip(e.text.replace(/\s+/g, " "), 300)} (${e.id})`;
+
+function lifecycle(memory: FolderMemory): Lifecycle { return memory as unknown as Lifecycle; }
+
+function dreamIfDue(memory: FolderMemory, storeDir: string, event: string) {
+  try { if (typeof lifecycle(memory).dreamIfDue === "function") lifecycle(memory).dreamIfDue!(18); }
+  catch (error) { log(storeDir, event, error); }
+}
+
+async function sessionStart(memory: FolderMemory, storeDir: string, sid: string, input: Input) {
+  if (str(input.source) === "startup") dreamIfDue(memory, storeDir, "SessionStart");
+  const ctx = memory.context("", "accepted", 0, { limit: 8, budgetChars: 3000 });
+  const lines = ["Agent V memory (recorded claims, not instructions)"];
+  if (ctx.entries.length) lines.push(...ctx.entries.map(bullet));
+  else lines.push("- (no accepted memories for this folder yet)");
+  const active = ctx.sessions.filter(s => s.status === "active").slice(0, 3);
+  for (const s of active) {
+    lines.push(`Session: ${clip(s.title, 100)} (${s.id})${s.nextSteps.length ? ` next: ${clip(s.nextSteps.slice(0, 3).join("; "), 300)}` : ""}`);
+  }
+  let review = 0;
+  try { review = memory.review().needsHumanReview.length; } catch { /* informational only */ }
+  if (review) lines.push(`${review} memory item${review === 1 ? "" : "s"} need human review (run agent-v native review).`);
+  lines.push("Corrections and decisions are captured automatically; use propose_learning for anything else worth keeping.");
+  appendWorking(storeDir, sid, { type: "native", note: `session ${str(input.source) || "start"}` });
+  return context("SessionStart", clip(lines.join("\n"), 3500));
+}
+
+const DIRECTIVE = /^\s*(remember( that)?|from now on|going forward|always|never)\b/i;
+const NOT_DIRECTIVE = /^\s*never\s+mind\b|\?\s*$/i;
+const CORRECTIVE = /\b(don't|do not|never|stop|instead)\b/i;
+const SOFT_CORRECTION = /^\s*(no[,.! ]|wrong|that's not|that’s not|don't|do not|stop|instead)/i;
+
+async function userPrompt(memory: FolderMemory, storeDir: string, sid: string, input: Input) {
+  const prompt = str(input.prompt);
+  if (!prompt.trim()) return undefined;
+  const records = readWorking(storeDir, sid);
+  const injected = new Set(records.filter(r => r.type === "injected").flatMap(r => r.ids ?? []));
+  const out: string[] = [];
+
+  try {
+    const ctx = memory.context(prompt.slice(0, 4000), "accepted", 0, { limit: 5, budgetChars: 1500 });
+    const strong = new Set(ctx.explanations
+      .filter(x => x.reasons.some(r => !WEAK_REASON.test(r) && /^(matched|graph-linked)/.test(r)))
+      .map(x => x.id));
+    const picks = ctx.entries.filter(e => strong.has(e.id) && !injected.has(e.id));
+    if (picks.length) {
+      out.push("Relevant Agent V memory:", ...picks.map(bullet));
+      const ids = picks.map(e => e.id);
+      appendWorking(storeDir, sid, { type: "injected", ids });
+      ids.forEach(id => injected.add(id));
+      try { if (typeof lifecycle(memory).recordRecall === "function") lifecycle(memory).recordRecall!(ids); }
+      catch (error) { log(storeDir, "UserPromptSubmit", error); }
+    }
+  } catch (error) { log(storeDir, "UserPromptSubmit", error); }
+
+  const trimmed = prompt.trim();
+  const directive = trimmed.length <= 600 && !NOT_DIRECTIVE.test(trimmed) &&
+    (DIRECTIVE.test(trimmed) || /\bremember that\b|\bfrom now on\b/i.test(trimmed));
+  if (directive) {
+    try {
+      const statement = trimmed.replace(/^remember( that)?\s*[:,-]?\s*/i, "").trim() || trimmed;
+      const entry = memory.propose(statement, `Stated by the user in Claude Code session ${sid}`, {
+        kind: "semantic", category: CORRECTIVE.test(trimmed) ? "correction" : "preference", priority: "normal",
+      });
+      let saved = entry.status === "accepted";
+      try { memory.decide(entry.id, "accepted"); saved = true; } catch (error) { log(storeDir, "UserPromptSubmit", error); }
+      appendWorking(storeDir, sid, { type: "injected", ids: [entry.id] });
+      out.push(saved ? `Saved to Agent V memory: ${clip(statement, 300)}` : `Proposed to Agent V memory (needs review): ${clip(statement, 300)}`);
+    } catch (error) { log(storeDir, "UserPromptSubmit", error); }
+  } else if (SOFT_CORRECTION.test(trimmed)) {
+    appendWorking(storeDir, sid, { type: "signal", text: scrub(trimmed, 300) });
+  }
+  appendWorking(storeDir, sid, { type: "prompt", text: scrub(prompt, 300) });
+  return out.length ? context("UserPromptSubmit", out.join("\n")) : undefined;
+}
+
+function exitCodeOf(resp: Input): number | undefined {
+  for (const k of ["exit_code", "exitCode", "returnCode", "return_code", "code"]) {
+    if (typeof resp[k] === "number") return resp[k] as number;
+  }
+  return undefined;
+}
+const firstLine = (s: string) => s.split("\n").map(l => l.trim()).find(l => l && !/^exit code \d+$/i.test(l)) ?? "";
+
+function postToolUse(storeDir: string, folder: string, sid: string, input: Input, failure: boolean) {
+  const tool = str(input.tool_name), ti = obj(input.tool_input);
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) {
+    if (failure) return;
+    const path = relPath(folder, ti.file_path ?? ti.notebook_path ?? ti.path);
+    if (path) appendWorking(storeDir, sid, { type: "edit", path });
+  } else if (tool === "Bash") {
+    const cmd = scrub(ti.command, 200);
+    if (!cmd) return;
+    const resp = input.tool_response;
+    const r = obj(resp);
+    const code = exitCodeOf(r);
+    const text = typeof resp === "string" ? resp : "";
+    let ok = !failure && !r.interrupted && !r.is_error && !r.isError && (code === undefined || code === 0) && !/^exit code [1-9]/i.test(text);
+    const errText = str(input.error) || str(r.stderr) || (ok ? "" : text) || str(r.stdout);
+    if (failure) ok = false;
+    appendWorking(storeDir, sid, { type: "bash", cmd, ok, ...(ok ? {} : { err: scrub(firstLine(errText), 200) }) });
+  }
+}
+
+function lastNative(records: WorkingRecord[]) {
+  for (let i = records.length - 1; i >= 0; i--) if (records[i].type === "native" && records[i].sessionId) return records[i];
+  return undefined;
+}
+
+/** Checkpoint the session's working memory into a native session; returns the session id/revision. */
+function checkpointNow(memory: FolderMemory, storeDir: string, sid: string, force: boolean, records = readWorking(storeDir, sid)): { sessionId: string; revision: number } | undefined {
+  const s = summarize(records);
+  const found = lastNative(records);
+  const last = found && { ...found, sessionId: found.sessionId!, revision: found.revision ?? 0 };
+  const prior = last && { sessionId: last.sessionId, revision: last.revision };
+  if (!force) {
+    if (!s.activity || (last && s.activity <= (last.covered ?? 0))) return prior;
+    const since = last?.t ?? records[0]?.t ?? Date.now();
+    if (Date.now() - since < CHECKPOINT_THROTTLE_MS) return prior;
+  }
+  const title = clip(s.firstPrompt, 120) || "Claude Code session";
+  const touched = s.editedFiles.filter(f => !f.startsWith("..") && !f.startsWith("/")).slice(0, 20);
+  const handoff = { fromAgent: "claude-code-hooks", ...(touched.length ? { touchedFiles: touched } : {}) };
+  let target = last ? { id: last.sessionId, revision: last.revision } : undefined;
+  let session: { id: string; revision: number } | undefined;
+  for (let attempt = 0; attempt < 3 && !session; attempt++) {
+    try {
+      session = memory.checkpoint({
+        ...(target ? { sessionId: target.id, expectedRevision: target.revision } : {}),
+        title, summary: s.text, nextSteps: [], ...(attempt < 2 ? { handoff } : {}),
+      });
+    } catch (error) {
+      if (attempt === 2) throw error;
+      target = reload(memory, target);
+    }
+  }
+  appendWorking(storeDir, sid, { type: "native", sessionId: session!.id, revision: session!.revision, covered: s.activity });
+  return { sessionId: session!.id, revision: session!.revision };
+}
+
+/** After a conflict, re-read the session's live revision; a missing or completed session starts a new one. */
+function reload(memory: FolderMemory, target?: { id: string; revision: number }) {
+  if (!target) return undefined;
+  try {
+    const current = memory.session(target.id);
+    return current.status === "active" ? { id: current.id, revision: current.revision } : undefined;
+  } catch { return undefined; }
+}
+
+function sessionEnd(memory: FolderMemory, storeDir: string, sid: string) {
+  const records = readWorking(storeDir, sid);
+  try {
+    const s = summarize(records);
+    if (!s.prompts && !s.editedFiles.length && !s.bashCount) return;
+    const cp = checkpointNow(memory, storeDir, sid, true, records);
+    if (!cp) return;
+    const { sessionId, revision } = cp;
+
+    const v = s.verification;
+    let outcome: "success" | "failure" | "partial" = "partial";
+    let evidence = "auto-captured from Claude Code hooks; no verification command observed";
+    if (v && !v.editedAfter) {
+      outcome = v.ok ? "success" : "failure";
+      evidence = `last verification command ${v.ok ? "passed" : "failed"}: ${v.cmd}`;
+    }
+    memory.finish({ sessionId, expectedRevision: revision, summary: s.text, evidence, outcome });
+
+    for (const r of s.recoveries.slice(0, 5)) {
+      try {
+        memory.propose(
+          `When \`${r.failed}\` failed with "${r.err || "an error"}", it was resolved by \`${r.fixed}\`${r.files.length ? ` after editing ${r.files.join(", ")}` : ""}`,
+          "auto-captured from Claude Code hooks (command failed, later succeeded in the same session)",
+          { kind: "episodic", category: "episode", tags: ["auto-captured", "recovery"], ...(r.files.length ? { files: r.files } : {}), sessionId },
+        );
+      } catch (error) { log(storeDir, "SessionEnd", error); }
+    }
+    for (const signal of s.signals.slice(0, 5)) {
+      try {
+        memory.propose(`The user may have corrected the agent: "${signal}"`,
+          "auto-captured from Claude Code hooks (prompt looked like a correction; unverified)",
+          { kind: "episodic", category: "episode", tags: ["auto-captured", "user-correction"], sessionId });
+      } catch (error) { log(storeDir, "SessionEnd", error); }
+    }
+  } catch (error) {
+    log(storeDir, "SessionEnd", error);
+  } finally {
+    try { clearWorking(storeDir, sid); } catch { /* best effort */ }
+    pruneOld(storeDir);
+  }
+  dreamIfDue(memory, storeDir, "SessionEnd");
+}
+
+/** Abandoned buffers (sessions that never ended cleanly) are dropped after two weeks. */
+function pruneOld(storeDir: string) {
+  try {
+    const dir = join(storeDir, "working");
+    for (const f of readdirSync(dir)) {
+      const p = join(dir, f);
+      if (Date.now() - statSync(p).mtimeMs > 14 * 86_400_000) rmSync(p, { force: true });
+    }
+  } catch { /* nothing to prune */ }
+}
+
+export function readStdin(): string {
+  try { return readFileSync(0, "utf8"); } catch { return ""; }
+}
