@@ -3,6 +3,7 @@ import { realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readJson, writeJson } from "../util/fs.ts";
 import { withFileLock } from "../util/lock.ts";
+import { findSecret } from "../util/misc.ts";
 
 type Status = "candidate" | "accepted" | "rejected";
 interface Entry { id: string; text: string; evidence: string; status: Status; created: string; decided?: string }
@@ -44,6 +45,7 @@ export class FolderMemory {
         typeof evidence !== "string" || !evidence.trim() || evidence.length > 2000) {
       throw new Error("supply text (1–4000 characters) and evidence (1–2000 characters)");
     }
+    if (findSecret(text) || findSecret(evidence)) throw new Error("learning text and evidence must not contain credentials");
     return this.update(data => {
       const duplicate = data.entries.find(e => e.text === text.trim() && e.evidence === evidence.trim());
       if (duplicate) return duplicate;
@@ -67,7 +69,7 @@ export class FolderMemory {
   }
 
   context(query: unknown = "", status: unknown = "accepted", offset: unknown = 0) {
-    if (typeof query !== "string" || !["candidate", "accepted", "rejected"].includes(String(status)) ||
+    if (typeof query !== "string" || typeof status !== "string" || !["candidate", "accepted", "rejected"].includes(status) ||
         typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) throw new Error("invalid context filters");
     const q = query.trim().toLowerCase();
     const matches = this.read().entries.filter(e => e.status === status && (e.text + " " + e.evidence).toLowerCase().includes(q)).reverse();

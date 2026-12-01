@@ -25,6 +25,13 @@ function run(bin: string, args: string[], input?: string) {
 const native = (...args: string[]) => run(cli, ["native", ...args]);
 
 describe("native companion", () => {
+  it("rejects credential-bearing lessons and invalid status types without writing memory", () => {
+    const memory = new FolderMemory(folder);
+    expect(() => memory.propose("token=examplecredential12345", "observed")).toThrow(/credentials/);
+    expect(() => memory.propose("A lesson", "password=examplecredential12345")).toThrow(/credentials/);
+    expect(memory.context("", "candidate").total).toBe(0);
+    expect(() => memory.context("", ["accepted"])).toThrow(/filters/);
+  });
   it("serves negotiated MCP, writes candidates, and retrieves reviewed context across launches", () => {
     const req = (id: number, method: string, params = {}) => ({ jsonrpc: "2.0", id, method, params });
     const call = (id: number, name: string, args = {}) => req(id, "tools/call", { name, arguments: args });
