@@ -87,7 +87,25 @@ export function clearWorking(storeDir: string, sessionId: unknown): void {
   rmSync(workingPath(storeDir, sessionId), { force: true });
 }
 
-export const VERIFY_RE = /\b(test|vitest|jest|pytest|mocha|cargo test|go test|tsc|typecheck|build|lint)\b/;
+const RUNNERS = [
+  /^(npm|pnpm|yarn|bun)\s+(run\s+)?(test|build|typecheck|lint|check)(:\S+)?(\s|$)/,
+  /^(npx|bunx|pnpm\s+dlx)\s+(-\S+\s+)*(vitest|jest|tsc|mocha|eslint|playwright)(\s|$)/,
+  /^(vitest|jest|pytest|tsc|mocha|eslint)(\s|$)/,
+  /^python3?\s+-m\s+pytest(\s|$)/,
+  /^cargo\s+(test|build|clippy)(\s|$)/,
+  /^go\s+(test|build|vet)(\s|$)/,
+  /^make\s+(test|check|build)(\s|$)/,
+  /^(gradle|\.\/gradlew|gradlew|mvn)\s+test(\s|$)/,
+];
+
+/** True when the command runs a test/build/typecheck/lint tool and is not a pipeline (whose exit code is the last stage's). */
+export function isVerification(cmd: string): boolean {
+  if (/(?<!\|)\|(?!\|)/.test(cmd)) return false;
+  return cmd.split(/&&|;/).some(segment => {
+    const program = segment.trim().replace(/^(\w+=\S*\s+)+/, "");
+    return RUNNERS.some(re => re.test(program));
+  });
+}
 const isActivity = (r: WorkingRecord) => r.type === "prompt" || r.type === "edit" || r.type === "bash" || r.type === "signal";
 
 export interface RecoveryPair { failed: string; err: string; fixed: string; files: string[] }
@@ -115,7 +133,7 @@ export function summarize(records: WorkingRecord[]): WorkingSummary {
   let verification: WorkingSummary["verification"];
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i];
-    if (r.type === "bash" && r.cmd && VERIFY_RE.test(r.cmd)) {
+    if (r.type === "bash" && r.cmd && isVerification(r.cmd)) {
       verification = { cmd: r.cmd, ok: r.ok !== false, editedAfter: records.slice(i + 1).some(x => x.type === "edit") };
       break;
     }

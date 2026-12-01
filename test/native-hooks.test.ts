@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderMemory } from "../src/native/memory.ts";
+import { isVerification, summarize } from "../src/native/working.ts";
 
 const cli = resolve(import.meta.dirname, "../bin/agent-v");
 let root: string, folder: string, env: NodeJS.ProcessEnv;
@@ -199,5 +200,16 @@ describe("native Claude Code hooks", () => {
       expect(result.hooks).toBeUndefined();
       expect(readdirSync(join(root, ".claude")).includes("settings.json")).toBe(false);
     });
+  });
+});
+
+describe("verification command detection", () => {
+  it.each(["ls test/", "git log --grep build", "echo lint", "npm test | tail", "cat build.log | grep test"])("does not treat %s as verification", cmd => {
+    expect(isVerification(cmd)).toBe(false);
+    expect(summarize([{ t: 1, type: "bash", cmd, ok: true }]).verification).toBeUndefined();
+  });
+  it.each(["npm test", "npx vitest run x", "cargo test", "cd a && npm run build", "pnpm lint", "python -m pytest -q", "go test ./...", "make check; echo done", "CI=1 npm test", "npm test || true"])("treats %s as verification", cmd => {
+    expect(isVerification(cmd)).toBe(true);
+    expect(summarize([{ t: 1, type: "bash", cmd, ok: true }]).verification).toMatchObject({ cmd, ok: true });
   });
 });
