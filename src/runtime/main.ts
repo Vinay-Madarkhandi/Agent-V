@@ -118,6 +118,7 @@ async function setup(args: string[]): Promise<void> {
   if (flags.has("engine")) cfg.engine = flags.get("engine") as RuntimeConfig["engine"];
   if (flags.has("agent-server-port")) cfg.agentServer.port = Number(flags.get("agent-server-port"));
   if (flags.has("t3-port")) cfg.t3.port = Number(flags.get("t3-port"));
+  if (flags.has("t3")) cfg.t3.enabled = true;
   if (flags.has("no-t3")) cfg.t3.enabled = false;
   if (flags.has("api")) cfg.api.enabled = true;
   if (flags.has("api-port")) cfg.api.port = Number(flags.get("api-port"));
@@ -409,7 +410,7 @@ async function claudeSession(home: string): Promise<void> {
 const HELP = `agent-v — Agent V
 
 Runtime (macOS background services; you can close the terminal once started)
-  setup [--yes] [--token-file PATH] [--agent-server-port N] [--t3-port N] [--no-t3] [--api] [--autostart]
+  setup [--yes] [--token-file PATH] [--agent-server-port N] [--t3-port N] [--t3|--no-t3] [--api] [--autostart]
                        first-time configuration and installation of the pinned components (safe to repeat)
   start                start the background services, wait until they are ready, print the URL
   stop | restart       stop (graceful) or restart them; engineering work is journaled and never resumes on its own

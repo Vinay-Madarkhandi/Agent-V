@@ -43,7 +43,7 @@ export function defaultRuntimeConfig(): RuntimeConfig {
   return {
     version: 1, instance: "default", engine: "live", node: process.execPath, uvx: which("uvx") ?? "uvx", pathExtra: [],
     agentServer: { port: 18630 },
-    t3: { enabled: true, port: 3774, version: PINS.t3.version, providerId: "agentV" },
+    t3: { enabled: false, port: 3774, version: PINS.t3.version, providerId: "agentV" },
     api: { enabled: false, port: 18002 },
     autostart: false,
   };
@@ -275,7 +275,7 @@ export function t3Settings(home: string, cfg: RuntimeConfig, existing: Record<st
   ];
   if (cfg.engine === "demo") env.push({ name: "AGENT_V_DEMO_HOME", value: home, sensitive: false });
   if (cfg.api.enabled) env.push({ name: "SUPERVISOR_DASHBOARD_URL", value: `http://127.0.0.1:${cfg.api.port}/api/supervisor`, sensitive: false });
-  const mapping = existing.providerInstances;
+  const mapping = existing?.providerInstances;
   if (!existing || typeof existing !== "object" || Array.isArray(existing) ||
       (mapping !== undefined && (!mapping || typeof mapping !== "object" || Array.isArray(mapping)))) {
     throw new RuntimeError("invalid T3 settings or providerInstances");

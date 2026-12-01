@@ -80,7 +80,7 @@ node examples/zero-quota-demo/demo.ts …    # end-to-end demo without a model
 ```bash
 I=/tmp/agent-v-isolated
 export XDG_CONFIG_HOME=$I/xdg AGENT_V_BIN_DIR=$I/bin AGENT_V_LAUNCH_AGENTS_DIR=$I/LaunchAgents
-./install.sh --home $I/home --yes --instance isolated --engine demo --t3-port 3794 --agent-server-port 18690
+./install.sh --home $I/home --yes --instance isolated --t3 --engine demo --t3-port 3794 --agent-server-port 18690
 AGENT_V_HOME=$I/home bin/agent-v start      # real launchd user agents: local.agent-v.isolated.*
 AGENT_V_HOME=$I/home bin/agent-v uninstall  # removes services and autostart; keeps the data
 ```

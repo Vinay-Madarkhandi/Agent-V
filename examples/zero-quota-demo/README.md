@@ -15,7 +15,7 @@ This demo drives the **real** Agent V engine, sandbox, Agent Server, Maven verif
 Install a separate, disposable demo installation. Use free ports if 3774 and 18630 are taken:
 
 ```bash
-./install.sh --home /tmp/agent-v-demo --instance demo --engine demo --yes --no-link --t3-port 3784 --agent-server-port 18640
+./install.sh --home /tmp/agent-v-demo --instance demo --t3 --engine demo --yes --no-link --t3-port 3784 --agent-server-port 18640
 AGENT_V_HOME=/tmp/agent-v-demo bin/agent-v start
 AGENT_V_HOME=/tmp/agent-v-demo bin/agent-v open
 ```

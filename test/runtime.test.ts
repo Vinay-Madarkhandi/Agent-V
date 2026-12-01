@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => { for (const k of ENV_KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
 
-const cfg = (over: Partial<RuntimeConfig> = {}): RuntimeConfig => ({ ...defaultRuntimeConfig(), node: process.execPath, uvx: "/usr/local/bin/uvx", instance: "unit", ...over });
+const cfg = (over: Partial<RuntimeConfig> = {}): RuntimeConfig => ({ ...defaultRuntimeConfig(), t3: { ...defaultRuntimeConfig().t3, enabled: true }, node: process.execPath, uvx: "/usr/local/bin/uvx", instance: "unit", ...over });
 
 describe("launchd service definitions", () => {
   it("are valid property lists that bind to loopback, restart only after a crash, stop gracefully and carry no secret", () => {
@@ -114,6 +114,7 @@ describe("adopting an existing T3 home", () => {
 
 describe("T3 Code settings", () => {
   it("adds one provider without changing shared accounts, routing or preferences", () => {
+    expect(defaultRuntimeConfig().t3.enabled).toBe(false);
     const existing = {
       theme: "dark", linkedEnvironmentsEnabled: true, enableAgentBrowserAccess: true,
       textGenerationModelSelection: { instanceId: "work", model: "custom" },
