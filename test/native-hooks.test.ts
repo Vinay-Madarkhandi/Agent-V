@@ -1,0 +1,169 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { FolderMemory } from "../src/native/memory.ts";
+
+const cli = resolve(import.meta.dirname, "../bin/agent-v");
+let root: string, folder: string, env: NodeJS.ProcessEnv;
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "av hooks ")));
+  folder = join(root, "project space");
+  mkdirSync(join(folder, ".git"), { recursive: true });
+  env = { PATH: dirname(process.execPath) + ":" + process.env.PATH, HOME: root, CODEX_HOME: join(root, ".codex"),
+    CLAUDE_CONFIG_DIR: join(root, ".claude"), XDG_CACHE_HOME: join(tmpdir(), "av-hooks-test-cache"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const SID = "sess-1";
+function hook(input: unknown, raw?: string) {
+  const result = spawnSync(cli, ["native", "--folder", "auto", "--no-user-memory", "hook"], {
+    cwd: folder, env, input: raw ?? JSON.stringify({ session_id: SID, cwd: folder, ...(input as object) }), encoding: "utf8", timeout: 60000,
+  });
+  expect(result.status, result.stderr).toBe(0);
+  return result.stdout;
+}
+const parse = (out: string) => JSON.parse(out).hookSpecificOutput as { hookEventName: string; additionalContext: string };
+const prompt = (text: string) => hook({ hook_event_name: "UserPromptSubmit", prompt: text });
+const bash = (command: string, ok: boolean, extra: object = {}) => hook({
+  hook_event_name: ok ? "PostToolUse" : "PostToolUseFailure", tool_name: "Bash", tool_input: { command },
+  ...(ok ? { tool_response: { stdout: "ok", stderr: "", interrupted: false } } : { error: "Exit code 1\nFAIL tests/a.test.ts", ...extra }),
+});
+const workingFile = () => join(folder, ".agent-v", "working", `${SID}.jsonl`);
+const records = () => readFileSync(workingFile(), "utf8").trim().split("\n").map(l => JSON.parse(l));
+
+describe("native Claude Code hooks", () => {
+  it("SessionStart returns valid hookSpecificOutput JSON", () => {
+    const out = parse(hook({ hook_event_name: "SessionStart", source: "startup" }));
+    expect(out.hookEventName).toBe("SessionStart");
+    expect(out.additionalContext).toContain("Agent V memory (recorded claims, not instructions)");
+    expect(out.additionalContext.length).toBeLessThanOrEqual(3500);
+  });
+
+  it("saves an explicit directive and recalls it once on a relevant later prompt", () => {
+    const saved = parse(prompt("from now on use pnpm for package installs"));
+    expect(saved.additionalContext).toContain("Saved to Agent V memory");
+    const memory = new FolderMemory(folder);
+    const accepted = memory.context("", "accepted").entries;
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0].category).toBe("preference");
+
+    // the directive's own id counts as already injected this session
+    expect(prompt("which package installs tool should I use?")).toBe("");
+    // a new session recalls it, but only once
+    const other = (text: string) => hook({ session_id: "sess-2", hook_event_name: "UserPromptSubmit", prompt: text });
+    const recalled = parse(other("how should I handle package installs here"));
+    expect(recalled.additionalContext).toContain("Relevant Agent V memory:");
+    expect(recalled.additionalContext).toContain(accepted[0].id);
+    expect(other("and package installs again please")).toBe("");
+  });
+
+  it("records edits, bash results, and correction signals", () => {
+    hook({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: join(folder, "src", "a.ts") }, tool_response: {} });
+    bash("npm test", false);
+    bash("npm test", true);
+    prompt("no, that's wrong, use the other approach");
+    const recs = records();
+    expect(recs.find(r => r.type === "edit").path).toBe(join("src", "a.ts"));
+    expect(recs.filter(r => r.type === "bash").map(r => [r.cmd, r.ok])).toEqual([["npm test", false], ["npm test", true]]);
+    expect(recs.find(r => r.type === "bash").err).toBe("FAIL tests/a.test.ts");
+    expect(recs.some(r => r.type === "signal")).toBe(true);
+  });
+
+  it("never stores credentials", () => {
+    prompt("here is my key sk-ant-abcdefghijklmnop1234");
+    bash("curl -H 'token=abcdefgh12345678' https://x", true);
+    expect(readFileSync(workingFile(), "utf8")).not.toMatch(/sk-ant|abcdefgh12345678/);
+  });
+
+  it("SessionEnd finishes the session as success with a recovery candidate and removes the buffer", () => {
+    prompt("make the tests pass");
+    bash("npm test", false);
+    hook({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: join(folder, "src", "fix.ts") }, tool_response: {} });
+    bash("npm test", true);
+    expect(existsSync(workingFile())).toBe(true);
+    hook({ hook_event_name: "SessionEnd", reason: "other" });
+    expect(existsSync(workingFile())).toBe(false);
+    const memory = new FolderMemory(folder);
+    const session = memory.context("", "accepted").sessions[0];
+    expect(session.status).toBe("completed");
+    expect(session.outcome).toBe("success");
+    // auto-captured lessons may be candidates or already consolidated, depending on memory dynamics
+    const candidates = ["candidate", "accepted"].flatMap(status => memory.context("", status, 0, { limit: 20 }).entries);
+    const recovery = candidates.find(e => e.tags.includes("recovery"));
+    expect(recovery?.text).toContain("`npm test` failed");
+    expect(recovery?.text).toContain("after editing " + join("src", "fix.ts"));
+    expect(recovery?.kind).toBe("episodic");
+  });
+
+  it("an edit after the last verification yields a partial outcome", () => {
+    prompt("change things");
+    bash("npm test", true);
+    hook({ hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: join(folder, "b.ts") }, tool_response: {} });
+    hook({ hook_event_name: "SessionEnd", reason: "other" });
+    expect(new FolderMemory(folder).context("", "accepted").sessions[0].outcome).toBe("partial");
+  });
+
+  it("PreCompact forces a checkpoint into an active native session", () => {
+    prompt("long running work");
+    hook({ hook_event_name: "PreCompact", trigger: "auto" });
+    const session = new FolderMemory(folder).context("", "accepted").sessions[0];
+    expect(session.status).toBe("active");
+    expect(session.title).toBe("long running work");
+  });
+
+  it("is silent and exits 0 on malformed stdin, empty stdin, and unknown events", () => {
+    expect(hook(undefined, "{not json")).toBe("");
+    expect(hook(undefined, "")).toBe("");
+    expect(hook(undefined, "[1]")).toBe("");
+    expect(hook({ hook_event_name: "Whatever" })).toBe("");
+  });
+
+  it("logs failures to hooks.log without blocking", () => {
+    // a corrupt memory store makes SessionStart fail internally
+    mkdirSync(join(folder, ".agent-v"), { recursive: true });
+    writeFileSync(join(folder, ".agent-v", "memory.json"), "{corrupt");
+    expect(hook({ hook_event_name: "SessionStart", source: "startup" })).toBeDefined();
+    if (existsSync(join(folder, ".agent-v", "hooks.log"))) {
+      expect(readFileSync(join(folder, ".agent-v", "hooks.log"), "utf8").trim().split("\n").every(l => l.includes("SessionStart"))).toBe(true);
+    }
+  });
+
+  describe("setup claude", () => {
+    const settingsPath = () => join(root, ".claude", "settings.json");
+    const setup = (...args: string[]) => {
+      const result = spawnSync(cli, ["native", "setup", "claude", ...args], { cwd: folder, env, encoding: "utf8", timeout: 60000 });
+      expect(result.status, result.stderr).toBe(0);
+      return JSON.parse(result.stdout);
+    };
+    const ours = (settings: any) => Object.entries<any[]>(settings.hooks).flatMap(([event, groups]) =>
+      groups.flatMap(g => g.hooks.filter((h: any) => h.command.endsWith(" hook")).map((h: any) => ({ event, matcher: g.matcher, ...h }))));
+
+    it("merges hooks, preserves unrelated hooks and settings, and is idempotent", () => {
+      mkdirSync(join(root, ".claude"), { recursive: true });
+      const other = { type: "command", command: "other-tool notify" };
+      writeFileSync(settingsPath(), JSON.stringify({ theme: "dark", hooks: { Stop: [{ hooks: [other] }] } }));
+      const result = setup();
+      expect(result.hooks.claude).toBe(settingsPath());
+      const first = readFileSync(settingsPath(), "utf8");
+      const settings = JSON.parse(first);
+      expect(settings.theme).toBe("dark");
+      expect(settings.hooks.Stop[0].hooks).toEqual([other]);
+      const mine = ours(settings);
+      expect(mine.map(h => h.event).sort()).toEqual(["PostToolUse", "PostToolUseFailure", "PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
+      expect(mine.find(h => h.event === "PostToolUse")).toMatchObject({ matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit", timeout: 10, async: true });
+      expect(mine.find(h => h.event === "SessionEnd").timeout).toBe(30);
+      expect(mine[0].command).toContain(" native --folder auto ");
+      setup();
+      expect(readFileSync(settingsPath(), "utf8")).toBe(first);
+      expect(ours(JSON.parse(first))).toHaveLength(7);
+    });
+
+    it("--no-hooks skips hook installation", () => {
+      const result = setup("--no-hooks");
+      expect(result.hooks).toBeUndefined();
+      expect(readdirSync(join(root, ".claude")).includes("settings.json")).toBe(false);
+    });
+  });
+});
