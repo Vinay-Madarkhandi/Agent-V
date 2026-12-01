@@ -1,6 +1,5 @@
 import { jaccard } from "../util/misc.ts";
-import { normalized, type Document, type Entry } from "./model.ts";
-import { tokens } from "./retrieval.ts";
+import { normalized, tokens, type Document, type Entry } from "./model.ts";
 
 export interface DreamOptions {
   staleDays?: number;
@@ -43,8 +42,12 @@ function mergeInto(survivor: Entry, duplicate: Entry, now: string): void {
     }
   }
   survivor.tags = [...new Set([...survivor.tags, ...duplicate.tags])].sort();
+  if (duplicate.files?.length) survivor.files = [...new Set([...(survivor.files ?? []), ...duplicate.files])];
   if (duplicate.priority === "important") survivor.priority = "important";
   if (!survivor.key && duplicate.key) survivor.key = duplicate.key;
+  if (!survivor.category && duplicate.category) survivor.category = duplicate.category;
+  if (!survivor.appliesWhen && duplicate.appliesWhen) survivor.appliesWhen = duplicate.appliesWhen;
+  if (!survivor.notWhen && duplicate.notWhen) survivor.notWhen = duplicate.notWhen;
   duplicate.status = "superseded";
   duplicate.supersededBy = survivor.id;
   duplicate.decided = now;
@@ -105,6 +108,7 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
     }
   }
 
+  const entryById = new Map(data.entries.map(e => [e.id, e]));
   const successSessions = new Set(data.sessions.filter(s => s.status === "completed" && s.outcome === "success").map(s => s.id));
   const acceptedKeys = new Set(data.entries.filter(e => e.status === "accepted" && e.key).map(e => e.key!));
 
@@ -113,7 +117,8 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
     const useful = entry.feedback.filter(f => f.outcome === "useful").length;
     const unhelpful = entry.feedback.filter(f => f.outcome === "unhelpful").length;
     const contra = entry.feedback.filter(f => f.outcome === "contradicted").length;
-    if (contra > 0 || unhelpful > useful) continue;
+    const activeContradiction = (entry.contradicts ?? []).some(id => entryById.get(id)?.status === "accepted");
+    if (contra > 0 || unhelpful > useful || activeContradiction) continue;
     if (entry.key && acceptedKeys.has(entry.key)) continue;
 
     const fromSuccess = entry.support.some(s => s.sessionId && successSessions.has(s.sessionId));
@@ -121,6 +126,7 @@ export function dreamDocument(data: Document, options: DreamOptions = {}): Dream
     if (fromSuccess || uniqueSessions >= 2 || entry.support.length >= 2 || useful > unhelpful) {
       entry.status = "accepted";
       entry.origin = fromSuccess ? "outcome" : "consolidated";
+      entry.authority = fromSuccess ? "outcome-verified" : "consolidated";
       entry.decided = now;
       if (entry.key) acceptedKeys.add(entry.key);
       promoted++;
