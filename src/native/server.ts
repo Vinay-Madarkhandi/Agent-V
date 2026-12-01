@@ -9,6 +9,8 @@ export function isNativeServer(value: unknown): value is Record<string, unknown>
   const server = value as { command?: unknown; args?: unknown };
   if (typeof server.command !== "string" || !Array.isArray(server.args) || !server.args.every(arg => typeof arg === "string")) return false;
   if (server.args.at(-1) !== "mcp" || !server.args.includes("--folder")) return false;
+  const folderIdx = server.args.indexOf("--folder");
+  if (!server.args[folderIdx + 1]) return false;
   return (server.command === launcher && server.args[0] === "native") ||
     (server.args[0] === "--no-warnings" && server.args[1] === legacyMain);
 }

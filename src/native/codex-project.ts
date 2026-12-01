@@ -14,8 +14,7 @@ if not isinstance(servers, dict):
 print(json.dumps(servers.get(sys.argv[1]), default=str))
 `;
 
-export function registerCodexProject(folder: string, id: string, server: { command: string; args: string[] }): string {
-  const file = join(folder, ".codex", "config.toml");
+export function registerCodexToml(file: string, id: string, server: { command: string; args: string[] }): string {
   const block = `[mcp_servers.${id}]\ncommand = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}\n`;
   return withFileLock(file + ".agent-v.lock", "configure Codex project", () => {
     const original = existsSync(file) ? readFileSync(file, "utf8") : "";
@@ -45,4 +44,8 @@ export function registerCodexProject(folder: string, id: string, server: { comma
     atomicWrite(file, original ? original + "\n" + block : block);
     return file;
   });
+}
+
+export function registerCodexProject(folder: string, id: string, server: { command: string; args: string[] }): string {
+  return registerCodexToml(join(folder, ".codex", "config.toml"), id, server);
 }

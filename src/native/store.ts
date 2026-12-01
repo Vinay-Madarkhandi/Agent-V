@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite, readJson, writeJson } from "../util/fs.ts";
 import { withFileLock } from "../util/lock.ts";
@@ -60,6 +61,9 @@ export class NativeStore {
   readonly scope: Scope;
   constructor(directory: string, identity: string, scope: Scope) {
     this.directory = directory; this.identity = identity; this.scope = scope;
+  }
+  exists(): boolean {
+    return existsSync(join(this.directory, "native-memory.json"));
   }
   read(): Document {
     const raw = readJson<unknown>(join(this.directory, "native-memory.json"));

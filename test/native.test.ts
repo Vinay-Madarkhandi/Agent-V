@@ -44,7 +44,7 @@ describe("native companion", () => {
     expect(replies.map(r => r.id)).toEqual([null, null, 1, 2, 3, 4, 5, 6, 7]);
     expect(replies[2].result.protocolVersion).toBe("2025-03-26");
     expect(replies[3].result.tools.map((t: { name: string }) => t.name)).toEqual([
-      "folder_context", "propose_learning", "memory_get", "memory_feedback", "checkpoint_session", "load_session", "finish_session",
+      "folder_context", "propose_learning", "memory_get", "memory_feedback", "checkpoint_session", "load_session", "finish_session", "seed_memory", "dream_memory",
     ]);
     const record = JSON.parse(replies[4].result.content[0].text);
     expect(record.status).toBe("candidate");
@@ -73,7 +73,7 @@ describe("native companion", () => {
     expect(readFileSync(file, "utf8")).toBe(broken);
   });
 
-  it("loads and completes a saved session through the real MCP process", () => {
+  it("loads and completes a saved session through the real MCP process and auto-dreams on next session", () => {
     const session = JSON.parse(native("checkpoint", JSON.stringify({ title: "Draft a report", summary: "Sources collected", nextSteps: ["Write findings"] })));
     const requests = [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } },
@@ -87,6 +87,9 @@ describe("native companion", () => {
     expect(JSON.parse(replies[2].result.content[0].text).candidateIds).toHaveLength(2);
     expect(JSON.parse(native("context", "candidate")).total).toBe(2);
     expect(JSON.parse(native("context")).entries).toEqual([]);
+    // Opening the next MCP session automatically consolidates the successful outcome without stoppage.
+    const nextInit = JSON.parse(run(cli, ["native", "--folder", "auto", "mcp"], JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }) + "\n").trim());
+    expect(nextInit.result.instructions).toContain("Check primary sources");
   });
 
   it("adds a workspace Antigravity definition and preserves unrelated configuration", () => {
@@ -104,6 +107,30 @@ describe("native companion", () => {
     const conflicting = readFileSync(file, "utf8");
     expect(() => native("antigravity")).toThrow();
     expect(readFileSync(file, "utf8")).toBe(conflicting);
+  });
+
+  it("supports one-command global setup, personal memory consistency, seed and bulk review", () => {
+    const storage = join(root, "desktop-memory");
+    const setupOut = JSON.parse(native("--storage", storage, "setup", "all"));
+    expect(setupOut.scope).toBe("user");
+    expect(setupOut.folderMode).toBe("auto");
+    expect(readFileSync(setupOut.configured.codex, "utf8")).toContain('"--folder","auto"');
+    expect(JSON.parse(readFileSync(setupOut.configured.claude, "utf8")).mcpServers.agent_v_native.args).toContain("auto");
+    expect(JSON.parse(readFileSync(setupOut.configured.antigravity, "utf8")).mcpServers.agent_v_native.args).toContain(storage);
+
+    const personal = JSON.parse(native("propose", "Keep summaries concise", "user preference", JSON.stringify({ scope: "user", kind: "procedural", priority: "important" })));
+    native("accept", personal.id);
+    const otherFolder = join(root, "second-project");
+    mkdirSync(otherFolder);
+    const recalled = JSON.parse(native("--folder", otherFolder, "context"));
+    expect(recalled.userMemoryEnabled).toBe(true);
+    expect(recalled.entries.map((e: { id: string }) => e.id)).toContain(personal.id);
+
+    writeFileSync(join(folder, "package.json"), JSON.stringify({ name: "my-tool", scripts: { test: "vitest" } }));
+    const seeded = JSON.parse(native("seed"));
+    expect(seeded.seeded.length).toBeGreaterThanOrEqual(2);
+    const review = JSON.parse(native("review", "accept-all"));
+    expect(review.acceptedCount).toBeGreaterThanOrEqual(2);
   });
 });
 
