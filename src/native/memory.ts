@@ -7,6 +7,7 @@ import {
   HANDOFF_ROLES, STATUSES, normalizeFiles, proposalOptions, text,
   type Entry, type HandoffRole, type ProposalOptions, type Scope, type Session, type SessionHandoff, type Status,
 } from "./model.ts";
+import { computeExperience } from "./experience.ts";
 import { select, view, type ContextOptions } from "./retrieval.ts";
 import { seedFolder } from "./seed.ts";
 import { NativeStore } from "./store.ts";
@@ -174,7 +175,7 @@ export class FolderMemory {
     };
   }
   dream(options: DreamOptions & { onlyIfExists?: boolean } = {}): DreamReport & { folder: DreamReport; user?: DreamReport } {
-    const empty: DreamReport = { expired: 0, contradicted: 0, deduplicated: 0, promoted: 0, pruned: 0, activeCount: 0, candidateCount: 0 };
+    const empty: DreamReport = { expired: 0, contradicted: 0, deduplicated: 0, promoted: 0, pruned: 0, faded: 0, generalized: 0, activeCount: 0, candidateCount: 0 };
     const folder = (!options.onlyIfExists || this.local.exists()) ? this.local.update(data => dreamDocument(data, options)) : empty;
     const user = this.personal ? ((!options.onlyIfExists || this.personal.exists()) ? this.personal.update(data => dreamDocument(data, options)) : empty) : undefined;
     return {
@@ -183,11 +184,50 @@ export class FolderMemory {
       deduplicated: folder.deduplicated + (user?.deduplicated ?? 0),
       promoted: folder.promoted + (user?.promoted ?? 0),
       pruned: folder.pruned + (user?.pruned ?? 0),
+      faded: folder.faded + (user?.faded ?? 0),
+      generalized: folder.generalized + (user?.generalized ?? 0),
       activeCount: folder.activeCount + (user?.activeCount ?? 0),
       candidateCount: folder.candidateCount + (user?.candidateCount ?? 0),
       folder,
       ...(user ? { user } : {}),
     };
+  }
+  /** Dream only stores that exist and have not dreamed within `hours`; null when nothing was due. */
+  dreamIfDue(hours = 18): (DreamReport & { folder?: DreamReport; user?: DreamReport }) | null {
+    const nowMs = Date.now();
+    const due = (store: NativeStore) => {
+      if (!store.exists()) return false;
+      const last = Date.parse(store.read().meta?.lastDream ?? "");
+      return !Number.isFinite(last) || nowMs - last > hours * 3_600_000;
+    };
+    const run = (store: NativeStore) => due(store) ? store.update(data => dreamDocument(data, { nowMs })) : undefined;
+    const folder = run(this.local), user = this.personal ? run(this.personal) : undefined;
+    if (!folder && !user) return null;
+    const sum = (k: keyof DreamReport) => (folder?.[k] ?? 0) + (user?.[k] ?? 0);
+    return {
+      expired: sum("expired"), contradicted: sum("contradicted"), deduplicated: sum("deduplicated"), promoted: sum("promoted"),
+      pruned: sum("pruned"), faded: sum("faded"), generalized: sum("generalized"), activeCount: sum("activeCount"), candidateCount: sum("candidateCount"),
+      ...(folder ? { folder } : {}), ...(user ? { user } : {}),
+    };
+  }
+  /** Rehearsal: count a recall for live entries that were just surfaced (testing effect). */
+  recordRecall(ids: string[]): void {
+    if (!Array.isArray(ids) || !ids.length) return;
+    const wanted = new Set(ids.filter(id => typeof id === "string"));
+    const now = new Date().toISOString();
+    for (const store of [this.local, ...(this.personal ? [this.personal] : [])]) {
+      if (!store.exists()) continue;
+      if (!store.read().entries.some(e => wanted.has(e.id) && (e.status === "accepted" || e.status === "candidate"))) continue;
+      store.update(data => {
+        for (const e of data.entries) {
+          if (!wanted.has(e.id) || (e.status !== "accepted" && e.status !== "candidate")) continue;
+          e.recall = { count: (e.recall?.count ?? 0) + 1, last: now };
+        }
+      });
+    }
+  }
+  experience() {
+    return computeExperience(this.local.read(), this.personal?.exists() ? this.personal.read() : undefined, Date.now());
   }
   seed() { return seedFolder(this); }
   review() {
@@ -285,6 +325,7 @@ export class FolderMemory {
     const folderLessons = lessons.filter(l => (l.options.scope ?? "folder") === "folder");
     const userLessons = lessons.filter(l => l.options.scope === "user");
 
+    let fresh = false;
     const updatedSession = this.local.update(data => {
       const session = data.sessions.find(s => s.id === input.sessionId);
       if (!session) throw new Error("unknown session in this folder");
@@ -298,6 +339,7 @@ export class FolderMemory {
         ...(session.handoff?.touchedFiles?.length ? { files: session.handoff.touchedFiles } : {}),
       });
       const candidates = folderLessons.map(l => this.local.proposeInto(data, l.text, evidence, l.options));
+      fresh = true;
       Object.assign(session, {
         summary, nextSteps: [], outcome: input.outcome, status: "completed", completionHash: hash,
         candidateIds: [episode.id, ...candidates.map(e => e.id)], revision: session.revision + 1, updated: new Date().toISOString(),
@@ -305,6 +347,16 @@ export class FolderMemory {
       return session;
     });
 
+    if (this.personal && fresh) {
+      const folder = this.folder, outcome = input.outcome, at = new Date().toISOString();
+      this.personal.update(data => {
+        const c = data.meta?.career ?? { since: at, sessions: 0, success: 0, partial: 0, failure: 0, folders: [] };
+        c[outcome]++;
+        c.sessions++;
+        if (!c.folders.includes(folder) && c.folders.length < 200) c.folders.push(folder);
+        data.meta = { ...data.meta, career: c };
+      });
+    }
     if (userLessons.length) {
       const userStore = this.store("user");
       const userIds = userStore.update(data => userLessons.map(l => userStore.proposeInto(data, l.text, evidence, l.options).id));

@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FolderMemory } from "../src/native/memory.ts";
 import { startupGuidance } from "../src/native/tools.ts";
+import { computeExperience, formatExperience } from "../src/native/experience.ts";
+import { retention, salience } from "../src/native/retrieval.ts";
+import type { Document, Entry } from "../src/native/model.ts";
 
 let root: string, memory: FolderMemory;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), "av-memory-v2-")); memory = new FolderMemory(root); });
@@ -357,5 +360,93 @@ describe("native memory learning lifecycle", () => {
     expect(lesson.priority).toBe("important");
     expect(lesson.appliesWhen).toBe("modifying shared schemas");
     expect(lesson.notWhen).toBe("internal private helpers");
+  });
+});
+
+describe("human-like memory and career growth", () => {
+  const file = () => join(memory.directory, "native-memory.json");
+  const edit = (fn: (doc: any) => void) => { const doc = JSON.parse(readFileSync(file(), "utf8")); fn(doc); writeFileSync(file(), JSON.stringify(doc)); };
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const age = (id: string, days: number) => edit(doc => {
+    const e = doc.entries.find((x: any) => x.id === id);
+    e.created = ago(days); e.support.forEach((x: any) => { x.at = ago(days); }); e.feedback.forEach((x: any) => { x.at = ago(days); });
+  });
+  const session = (title: string, summary: string, outcome: "success" | "failure" | "partial" = "success", m = memory) => {
+    const s = m.checkpoint({ title, summary: "working", nextSteps: [] });
+    return m.finish({ sessionId: s.id, expectedRevision: 1, summary, evidence: `evidence for ${title}`, outcome });
+  };
+
+  it("records recall (rehearsal) and boosts salience", () => {
+    const a = accept("Alpha deploy checklist step", "e1"), b = accept("Beta deploy checklist step", "e2");
+    age(a.id, 200); age(b.id, 200);
+    memory.recordRecall([a.id, "unknown-id"]);
+    memory.recordRecall(["nope"]);
+    const doc = JSON.parse(readFileSync(file(), "utf8")) as Document;
+    const [ea, eb] = [a.id, b.id].map(id => doc.entries.find(e => e.id === id)!);
+    expect(ea.recall?.count).toBe(1);
+    expect(eb.recall).toBeUndefined();
+    expect(retention(ea)).toBeGreaterThan(retention(eb));
+    expect(salience(ea).factor).toBeGreaterThan(salience(eb).factor);
+  });
+
+  it("fades old unreinforced candidates during dreaming while recalled ones survive", () => {
+    const old = memory.propose("Old unreinforced hunch about caching", "first"); memory.propose("Old unreinforced hunch about caching", "second");
+    const kept = memory.propose("Recalled hunch about logging", "first"); memory.propose("Recalled hunch about logging", "second");
+    age(old.id, 100); age(kept.id, 100);
+    memory.recordRecall([kept.id]);
+    const report = memory.dream();
+    expect(report.faded).toBe(1);
+    expect(memory.get(old.id)).toMatchObject({ status: "invalidated" });
+    expect(memory.get(kept.id).status).toBe("candidate");
+  });
+
+  it("generalizes recurring episodes into one procedural candidate without duplicating", () => {
+    for (const n of [1, 2, 3]) session("Fix flaky build cache", "Recovered by clearing the build cache directory", "success");
+    edit(doc => doc.entries.forEach((e: any) => { if (e.kind === "episodic") e.tags = ["recovery"]; }));
+    const first = memory.dream();
+    expect(first.generalized).toBe(1);
+    const doc = JSON.parse(readFileSync(file(), "utf8")) as Document;
+    const patterns = doc.entries.filter(e => e.key?.startsWith("pattern:"));
+    expect(patterns).toHaveLength(1);
+    expect(patterns[0]).toMatchObject({ kind: "procedural", tags: ["generalized"] });
+    expect(patterns[0].text).toMatch(/^Recurring pattern across 3 sessions/);
+    expect(patterns[0].dependsOn).toHaveLength(3);
+    expect(memory.dream().generalized).toBe(0);
+    expect(JSON.parse(readFileSync(file(), "utf8")).entries.filter((e: Entry) => e.key?.startsWith("pattern:"))).toHaveLength(1);
+  });
+
+  it("dreams only when due", () => {
+    expect(memory.dreamIfDue()).toBeNull();
+    memory.propose("Something worth keeping around", "obs");
+    expect(memory.dreamIfDue()).not.toBeNull();
+    expect(memory.dreamIfDue()).toBeNull();
+    edit(doc => { doc.meta.lastDream = new Date(Date.now() - 20 * 3_600_000).toISOString(); });
+    expect(memory.dreamIfDue(48)).toBeNull();
+    expect(memory.dreamIfDue(18)).not.toBeNull();
+  });
+
+  it("computes levels, XP and breadth caps", () => {
+    const mk = (i: number, file: string): Entry => ({ id: `p${i}`, text: `Procedure ${i}`, evidence: "e", status: "accepted", created: ago(1), kind: "procedural",
+      category: "procedure", scope: "folder", tags: [], priority: "normal", files: [file], support: [], feedback: [] });
+    const doc = (files: string[]): Document => ({ version: 2, folder: "/x", sessions: [], entries: Array.from({ length: 54 }, (_, i) => mk(i, files[i % files.length])) });
+    expect(computeExperience({ version: 2, folder: "/x", entries: [], sessions: [] }, undefined, Date.now())).toMatchObject({ level: "Intern", xp: 0, nextLevel: { name: "Junior", xpNeeded: 50 } });
+    const narrow = computeExperience(doc(["src/native/a.ts"]), undefined, Date.now());
+    expect(narrow.xp).toBe(810);
+    expect(narrow.level).toBe("Mid");
+    const broad = computeExperience(doc(["src/native/a.ts", "src/util/b.ts", "test/c.ts", "docs/d.md"]), undefined, Date.now());
+    expect(broad.level).toBe("Senior");
+    expect(formatExperience(broad)).toMatch(/^Experience in this folder: Senior \(810 XP/);
+  });
+
+  it("tracks career across finish() with a personal store", () => {
+    const user = mkdtempSync(join(tmpdir(), "av-user-"));
+    try {
+      const m = new FolderMemory(root, undefined, user);
+      session("One", "did one", "success", m); session("Two", "did two", "failure", m);
+      const exp = m.experience();
+      expect(exp.sessions).toMatchObject({ total: 2, success: 1, failure: 1 });
+      expect(exp.career).toMatchObject({ sessions: 2, success: 1, failure: 1, folders: [m.folder] });
+      expect(formatExperience(exp)).toMatch(/Career: 2 sessions across 1 projects/);
+    } finally { rmSync(user, { recursive: true, force: true }); }
   });
 });
