@@ -39,6 +39,17 @@ describe("native Claude Code hooks", () => {
     expect(out.hookEventName).toBe("SessionStart");
     expect(out.additionalContext).toContain("Agent V memory (recorded claims, not instructions)");
     expect(out.additionalContext.length).toBeLessThanOrEqual(3500);
+    expect(out.additionalContext).toContain("Experience in this folder");
+  });
+
+  it("does not re-dream on a second startup within 18h", () => {
+    const dbFile = () => JSON.parse(readFileSync(join(folder, ".agent-v", "native-memory.json"), "utf8"));
+    hook({ hook_event_name: "UserPromptSubmit", prompt: "from now on use pnpm" });
+    hook({ hook_event_name: "SessionStart", source: "startup" });
+    const first = dbFile().meta?.lastDream;
+    expect(first).toBeTruthy();
+    hook({ hook_event_name: "SessionStart", source: "startup" });
+    expect(dbFile().meta?.lastDream).toBe(first);
   });
 
   it("saves an explicit directive and recalls it once on a relevant later prompt", () => {
@@ -57,6 +68,8 @@ describe("native Claude Code hooks", () => {
     expect(recalled.additionalContext).toContain("Relevant Agent V memory:");
     expect(recalled.additionalContext).toContain(accepted[0].id);
     expect(other("and package installs again please")).toBe("");
+    const stored = JSON.parse(readFileSync(join(folder, ".agent-v", "native-memory.json"), "utf8")).entries.find((e: { id: string }) => e.id === accepted[0].id);
+    expect(stored.recall.count).toBe(1);
   });
 
   it("records edits, bash results, and correction signals", () => {

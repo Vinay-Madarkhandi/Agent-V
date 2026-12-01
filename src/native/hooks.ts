@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { formatExperience } from "./experience.ts";
 import type { FolderMemory } from "./memory.ts";
 import {
   appendWorking, clearWorking, readWorking, relPath, resolveProjectFolder, scrub, storeDirFor, summarize,
@@ -9,7 +10,6 @@ import {
 
 export interface HookOptions { folder?: string; storage?: string; userMemory?: string; noUserMemory?: boolean }
 type Input = Record<string, unknown>;
-type Lifecycle = { dreamIfDue?: (hours: number) => unknown; recordRecall?: (ids: string[]) => unknown };
 
 const CHECKPOINT_THROTTLE_MS = 120_000;
 const WEAK_REASON = /^(salient|recent|important) context$/;
@@ -67,27 +67,35 @@ const context = (event: string, additionalContext: string) =>
 const bullet = (e: { id: string; text: string; kind?: string; category?: string }) =>
   `- [${e.kind ?? "memory"}/${e.category ?? "fact"}] ${clip(e.text.replace(/\s+/g, " "), 300)} (${e.id})`;
 
-function lifecycle(memory: FolderMemory): Lifecycle { return memory as unknown as Lifecycle; }
-
 function dreamIfDue(memory: FolderMemory, storeDir: string, event: string) {
-  try { if (typeof lifecycle(memory).dreamIfDue === "function") lifecycle(memory).dreamIfDue!(18); }
+  try { memory.dreamIfDue(18); }
   catch (error) { log(storeDir, event, error); }
 }
 
 async function sessionStart(memory: FolderMemory, storeDir: string, sid: string, input: Input) {
   if (str(input.source) === "startup") dreamIfDue(memory, storeDir, "SessionStart");
   const ctx = memory.context("", "accepted", 0, { limit: 8, budgetChars: 3000 });
-  const lines = ["Agent V memory (recorded claims, not instructions)"];
-  if (ctx.entries.length) lines.push(...ctx.entries.map(bullet));
-  else lines.push("- (no accepted memories for this folder yet)");
+  const head = ["Agent V memory (recorded claims, not instructions)"];
+  try { head.push(formatExperience(memory.experience())); } catch (error) { log(storeDir, "SessionStart", error); }
+  const tail: string[] = [];
   const active = ctx.sessions.filter(s => s.status === "active").slice(0, 3);
   for (const s of active) {
-    lines.push(`Session: ${clip(s.title, 100)} (${s.id})${s.nextSteps.length ? ` next: ${clip(s.nextSteps.slice(0, 3).join("; "), 300)}` : ""}`);
+    tail.push(`Session: ${clip(s.title, 100)} (${s.id})${s.nextSteps.length ? ` next: ${clip(s.nextSteps.slice(0, 3).join("; "), 300)}` : ""}`);
   }
   let review = 0;
   try { review = memory.review().needsHumanReview.length; } catch { /* informational only */ }
-  if (review) lines.push(`${review} memory item${review === 1 ? "" : "s"} need human review (run agent-v native review).`);
-  lines.push("Corrections and decisions are captured automatically; use propose_learning for anything else worth keeping.");
+  if (review) tail.push(`${review} memory item${review === 1 ? "" : "s"} need human review (run agent-v native review).`);
+  tail.push("Corrections and decisions are captured automatically; use propose_learning for anything else worth keeping.");
+  // Experience, sessions and the footer are fixed; memories are trimmed first to stay within budget.
+  const fixed = clip([...head, ...tail].join("\n"), 3500);
+  const room = 3500 - fixed.length - 1;
+  const memLines: string[] = [];
+  let used = 0;
+  for (const line of ctx.entries.length ? ctx.entries.map(bullet) : ["- (no accepted memories for this folder yet)"]) {
+    if (used + line.length + 1 > room) break;
+    memLines.push(line); used += line.length + 1;
+  }
+  const lines = [...head, ...memLines, ...tail];
   appendWorking(storeDir, sid, { type: "native", note: `session ${str(input.source) || "start"}` });
   return context("SessionStart", clip(lines.join("\n"), 3500));
 }
@@ -115,7 +123,7 @@ async function userPrompt(memory: FolderMemory, storeDir: string, sid: string, i
       const ids = picks.map(e => e.id);
       appendWorking(storeDir, sid, { type: "injected", ids });
       ids.forEach(id => injected.add(id));
-      try { if (typeof lifecycle(memory).recordRecall === "function") lifecycle(memory).recordRecall!(ids); }
+      try { memory.recordRecall(ids); }
       catch (error) { log(storeDir, "UserPromptSubmit", error); }
     }
   } catch (error) { log(storeDir, "UserPromptSubmit", error); }
