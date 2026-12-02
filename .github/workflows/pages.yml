@@ -1,4 +1,4 @@
-# Publishes the static website (website/) to GitHub Pages: https://vinaymadarkhandi.github.io/Agent-V/
+# Publishes the static website (website/) to GitHub Pages: https://vinay-madarkhandi.github.io/Agent-V/
 # Manual only: run it from the Actions tab after enabling Pages (Settings → Pages → Source: GitHub Actions).
 # No secrets, no model credentials; the build is fully static.
 name: pages
