@@ -52,7 +52,13 @@ describe("classifyRisk", () => {
 
   it("treats /tmp as scratch unless the project itself lives there", () => {
     expect(classifyRisk("Bash", { command: "rm -rf /tmp/x" }, "/home/proj")).toBeNull();
-    expect(classifyRisk("Bash", { command: "rm -rf /tmp/x" }, folder)?.cls).toBe("recursive-delete");
+    expect(classifyRisk("Bash", { command: "rm -rf /tmp/x" }, "/tmp/proj")?.cls).toBe("recursive-delete");
+  });
+  it("treats /private/tmp (macOS realpath of /tmp) like /tmp", () => {
+    expect(classifyRisk("Bash", { command: "rm -rf /private/tmp/x" }, "/home/proj")).toBeNull();
+    expect(classifyRisk("Bash", { command: "rm -rf /tmp/x" }, "/private/tmp/proj")?.cls).toBe("recursive-delete");
+    expect(classifyRisk("Bash", { command: "rm -rf /private/tmp/x" }, "/tmp/proj")?.cls).toBe("recursive-delete");
+    expect(classifyRisk("Bash", { command: "rm -rf /private/tmpx/y" }, "/home/proj")?.cls).toBe("recursive-delete");
   });
   it("derives the area from the path", () => {
     expect(classifyRisk("Bash", { command: "rm -rf src/api/old" }, folder)).toEqual({ cls: "recursive-delete", area: "src/api" });

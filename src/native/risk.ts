@@ -130,10 +130,13 @@ function pathArea(folder: string, p: string): string {
   return areaOf(rel) ?? "*";
 }
 
+/** macOS: /tmp is a symlink to /private/tmp, so both spellings name the same scratch area. */
+const canonTmp = (p: string) => p === "/private/tmp" || p.startsWith("/private/tmp/") ? p.slice("/private".length) : p;
+
 function isSafeDelete(folder: string, p: string): boolean {
   if (/[$`]/.test(p)) return false;
-  const abs = posix.normalize(resolve(folder, p));
-  return (abs.startsWith("/tmp/") && !folder.startsWith("/tmp/")) || abs.split("/").some(s => SAFE_DIRS.has(s));
+  const abs = canonTmp(posix.normalize(resolve(folder, p)));
+  return (abs.startsWith("/tmp/") && !canonTmp(folder).startsWith("/tmp/")) || abs.split("/").some(s => SAFE_DIRS.has(s));
 }
 
 /** Signature tokens of a delete target; NEVER for anything too broad or unresolvable to name (/, ., .., ~, $HOME, globs, absolute paths outside the project). */
