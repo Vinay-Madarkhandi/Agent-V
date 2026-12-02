@@ -35,7 +35,7 @@ git clone https://github.com/Vinay-Madarkhandi/Agent-V.git ~/agent-v
 ~/agent-v/bin/agent-v native setup all
 ```
 
-`setup all` configures only the clients it detects and reports `skipped` for the rest. It prints the next steps on stderr.
+`setup all` configures only the clients it detects (a client counts as installed if its executable is on PATH or its config folder exists, such as `~/.claude`) and reports `skipped` for the rest. To configure just one client, run `setup claude`. It prints the next steps on stderr.
 
 Optional, to type `agent-v` instead of the full path:
 ```bash

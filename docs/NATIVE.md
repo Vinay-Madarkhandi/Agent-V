@@ -80,6 +80,8 @@ claude mcp get agent_v_native
 
 This removes only Agent V's MCP entries, its fenced instruction blocks (`<!-- agent-v:native:start -->` to `<!-- agent-v:native:end -->`) and its Claude hooks. Your other settings and hooks stay. It never deletes memory stores (`.agent-v/` in each project, or the `--storage` directory, and the personal store). Delete those by hand if you want them gone. Run `setup` again at any time to put everything back.
 
+Uninstall leaves a few harmless leftovers that you can delete: small `*.agent-v.lock` files next to the edited configs, any config folder that setup created and that is now empty (for example `~/.codex`), and `.agent-v/working/` markers in projects.
+
 ## Troubleshooting
 
 - **First run is slow.** With Node older than 24 the launcher fetches Node 24.16.0 once (about 10 seconds, no output). Later runs are fast.
