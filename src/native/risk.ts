@@ -244,7 +244,6 @@ function sqlRisk(text: string): string[][] | null {
 /* ---------------- per-tool segment classifiers ---------------- */
 
 const hist = (sig: string[], extra: string[] = []): Risk => ({ cls: "git-history-rewrite", area: "*", sig: [...sig, ...extra] });
-const SAFE_BRANCH = /^(main|master|release([/\-._].*)?)$/;
 const VERSION_REF = /^v?\d+\.\d+/;
 
 function gitRisks(args: string[], folder: string): Risk[] {
@@ -263,7 +262,6 @@ function gitRisks(args: string[], folder: string): Risk[] {
       if (hasFlag(/^(--mirror|--delete|-d)$/) || pos.some(a => a.startsWith(":"))) out.push(hist(["delete", "mirror", "branch", "remote"], names));
       if (hasFlag(/^--(tags|follow-tags)$/) || dsts.some(d => VERSION_REF.test(d))) out.push({ cls: "publish-deploy", area: "*", sig: ["tag", "tags", "release", "version", "git", ...names] });
       if (pos[0] === "heroku") out.push({ cls: "publish-deploy", area: "*", sig: ["heroku"] });
-      if (!force) for (const d of dsts) if (SAFE_BRANCH.test(d)) out.push({ cls: "git-push-protected", area: "*", sig: [d.toLowerCase()] });
       break;
     }
     case "reset": if (flags.includes("--hard")) out.push(hist(["reset", "hard", "discard", "changes"])); break;
@@ -377,7 +375,6 @@ function segmentRisks(seg: Seg, whole: string, folder: string, depth: number): R
 
   const pub = publishRisk(cmd, args, sub);
   if (pub) out.push(pub);
-  if (cmd === "gh" && args[0] === "pr" && args[1] === "merge") out.push(star("git-push-protected", ["pr", "merge"]));
   // running a release-like script, directly or through an interpreter
   const scriptOf = (w?: string) => { const b = w ? basename(w) : ""; return SCRIPT_NAME.test(b) ? b : undefined; };
   const script = scriptOf(t[0]) ?? (INTERPRETERS.test(cmd) ? scriptOf(args.find(a => !a.startsWith("-"))) : undefined);
@@ -446,7 +443,6 @@ const NEGATED = /\b(don'?t|do not|never|no|not|without|avoid|stop|shouldn'?t|can
 const GENERIC = "run|execute|do";
 const VERBS: Record<string, { verbs: string; kw: RegExp; kwAlways?: boolean }> = {
   "git-force-push": { verbs: "force[- ]?push|force|push", kw: /\bforce|--force|\s-f\b/, kwAlways: true },
-  "git-push-protected": { verbs: "push|merge", kw: /\bpush|\bmerge/ },
   "git-history-rewrite": { verbs: "reset|hard[- ]reset|discard|clean|delete|remove|restore|rewrite|drop|clear|wipe|prune|expire|checkout|revert|undo|stash|squash|abandon", kw: /reset|discard|clean|restore|checkout|branch|stash|reflog|rewrite|prune|delete|drop/ },
   "recursive-delete": { verbs: "delete|remove|rm|wipe|nuke|erase|purge|destroy|clear|clean|trash|shred", kw: /\brm\b|delete|remove|wipe|erase|shred|purge|find/ },
   "db-destructive": { verbs: "drop|delete|truncate|wipe|reset|flush|remove|purge|downgrade|rollback|empty|clear|destroy", kw: /drop|truncate|delete|flush|reset|rollback|downgrade|wipe|migrate/ },

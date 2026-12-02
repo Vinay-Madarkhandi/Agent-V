@@ -40,7 +40,7 @@ export interface Ledger {
   level?: string;
 }
 
-export const CLASSES = ["git-force-push", "git-push-protected", "git-history-rewrite", "recursive-delete", "db-destructive", "publish-deploy", "sensitive-edit", "opaque-risky"] as const;
+export const CLASSES = ["git-force-push", "git-history-rewrite", "recursive-delete", "db-destructive", "publish-deploy", "sensitive-edit", "opaque-risky"] as const;
 /** Every class is human-gated: always asks, at every tier. */
 export const GATED: readonly string[] = CLASSES;
 
@@ -184,7 +184,7 @@ export function summary(l: Ledger) {
   return { guidance: l.enabled, tiers: l.tiers ?? {}, humanGated: [...GATED] };
 }
 
-const GATE = "Business-critical actions (force-push, protected-branch push, history rewrite, recursive delete, destructive DB, publish/deploy, secrets/CI edits) always require explicit human approval.";
+const GATE = "Business-critical actions (force-push, history rewrite, recursive delete, destructive DB, publish/deploy, secrets/CI edits) always require explicit human approval.";
 const GUIDANCE: Record<Tier, string> = {
   supervised: "Ask when requirements are ambiguous; check in before large or uncertain changes.",
   guided: "Proceed on routine and previously-proven work without asking; ask on novel or risky changes.",

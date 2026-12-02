@@ -30,8 +30,8 @@ const setTier = (tier: string) => updateLedger(store, l => { l.tiers = { "*": ti
 describe("classifyRisk", () => {
   const cases: [string, string | null][] = [
     ["git push --force origin feat", "git-force-push"], ["git push -f", "git-force-push"], ["git push --force-with-lease origin x", "git-force-push"],
-    ["git push origin +feat", "git-force-push"], ["git push origin main", "git-push-protected"], ["git push origin HEAD:master", "git-push-protected"],
-    ["git push origin release/1.2", "git-push-protected"], ["git push origin feature-x", null], ["git push", null],
+    ["git push origin +feat", "git-force-push"], ["git push origin main", null], ["git push origin HEAD:master", null],
+    ["git push origin release/1.2", null], ["git push origin feature-x", null], ["git push", null],
     ["git reset --hard HEAD~1", "git-history-rewrite"], ["git reset --soft HEAD~1", null], ["git clean -fdx", "git-history-rewrite"],
     ["git checkout -- .", "git-history-rewrite"], ["git restore .", "git-history-rewrite"], ["git branch -D old", "git-history-rewrite"], ["git branch -d old", null],
     ["git status", null], ["git commit -m 'rm -rf / && git push -f'", null],
@@ -363,7 +363,7 @@ describe("re-verification regressions", () => {
       ["mv src /dev/null", "recursive-delete"], ["docker compose down -v", "recursive-delete"], ["docker-compose down --volumes", "recursive-delete"],
       ["docker volume rm v", "recursive-delete"], ["docker volume prune", "recursive-delete"], ["docker system prune -a", "recursive-delete"],
       ["aws s3 sync . s3://b --delete", "publish-deploy"], ["az webapp deploy", "publish-deploy"], ["az group delete -n x", "publish-deploy"],
-      ["gh pr merge 5", "git-push-protected"], ["git tag -d v1", "git-history-rewrite"], ["git push origin :refs/tags/v1", "git-history-rewrite"],
+      ["git tag -d v1", "git-history-rewrite"], ["git push origin :refs/tags/v1", "git-history-rewrite"],
       ["psql -c 'DROP INDEX i'", "db-destructive"], ["psql -c 'DROP VIEW v'", "db-destructive"], ["psql -c 'DROP SCHEMA s'", "db-destructive"],
       ["mysqladmin drop app", "db-destructive"], ["npx knex migrate:rollback", "db-destructive"], ["npx sequelize db:migrate:undo", "db-destructive"],
       ["heroku releases:rollback v3", "publish-deploy"], ["heroku apps:destroy x", "publish-deploy"], ["ansible-playbook site.yml", "publish-deploy"], ["cap production deploy", "publish-deploy"],
@@ -376,6 +376,8 @@ describe("re-verification regressions", () => {
     for (const c of ["npm run build", "npm run test", "bash scripts/build.sh", "./run-tests.sh", "docker compose up", "docker compose down", "aws s3 sync . s3://b", "gh pr view 5", "git tag v1"]) expect(all(c), c).not.toContain("publish-deploy");
     expect(all("docker compose down")).toEqual([]);
     expect(all("git tag v1")).toEqual([]);
+    expect(all("gh pr merge 5")).toEqual([]);
+    expect(all("git push origin main")).toEqual([]);
   });
   it("5. .gitlab/** is sensitive for the edit tools", () => {
     expect(classifyRisk("Edit", { file_path: join(folder, ".gitlab/issue_templates/a.md") }, folder)?.cls).toBe("sensitive-edit");

@@ -190,14 +190,15 @@ When the folder is itself a git repository with no nested projects, the line nam
 
 ## Human-gated actions
 
-Some actions can cause business harm: rewriting history, pushing to a protected branch, deleting data, publishing or deploying, and changing secrets or CI. Agent V's `PreToolUse` hook stops each of these and asks you to confirm before it runs. This applies at every experience level and every autonomy tier. No setting turns it off.
+Some actions can cause business harm: force-pushing or rewriting history, deleting data, publishing or deploying, and changing secrets or CI. Agent V's `PreToolUse` hook stops each of these and asks you to confirm before it runs. This applies at every experience level and every autonomy tier. No setting turns it off.
+
+A plain (non-force) push or PR merge to `main` is not gated by default, because it is ordinary workflow. To require confirmation for it, add an `ask` rule such as `Bash(git push origin main)` to Claude Code's own permission settings.
 
 When the gate triggers, Claude Code shows its usual confirmation with a reason such as `Agent V: human approval required for business-critical action (git-force-push: git push --force origin feature/login).`
 
 | Class | Examples |
 |---|---|
 | `git-force-push` | `git push --force`, `-f`, `--force-with-lease`, a `+branch` refspec |
-| `git-push-protected` | A plain push to `main`, `master` or `release*` |
 | `git-history-rewrite` | `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore` of the working tree, `git stash drop` or `clear`, `git branch -D`, `git push --delete` or `--mirror`, `git reflog expire`, `git gc --prune=now`, `git filter-branch` or `filter-repo`, `git worktree remove --force` |
 | `recursive-delete` | `rm -r` or `rm -rf` on a path outside build output, `shred`, `find … -delete`. Removing `node_modules`, `dist`, `build`, `.cache`, `target` or `coverage`, or a temporary path outside the project, does not ask. |
 | `db-destructive` | `DROP TABLE`, `DATABASE` or `SCHEMA`; `TRUNCATE`; `ALTER TABLE … DROP`; `DELETE FROM` with no `WHERE`; `FLUSHALL` or `FLUSHDB`; `dropdb`; `prisma migrate reset`; `prisma db push --force-reset`; `rails db:drop` or `db:reset`; `manage.py flush`; `alembic downgrade`; Mongo `dropDatabase` |
@@ -249,7 +250,7 @@ The success share is the sessions with a `success` outcome divided by all sessio
 ```
 Autonomy: guided in src (5 sessions, 80%) · supervised elsewhere.
 Proceed on routine and previously-proven work without asking; ask on novel or risky changes.
-Business-critical actions (force-push, protected-branch push, ...) always require explicit human approval.
+Business-critical actions (force-push, history rewrite, ...) always require explicit human approval.
 ```
 
 The first line lists up to four areas that are above `supervised`, with `independent` areas first, then by session count. The second line is the guidance for the overall (`*`) tier. The third line is the gate, which is always present. When guidance is off, only the gate line is sent.
