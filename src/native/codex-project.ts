@@ -7,17 +7,40 @@ import { isNativeServer } from "./server.ts";
 
 // Parse existing TOML before appending. Keep the original text, including comments and formatting.
 const parseToml = `
-import json, sys, tomllib
+import json, sys
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
 servers = tomllib.loads(sys.stdin.read()).get("mcp_servers", {})
 if not isinstance(servers, dict):
     sys.exit(1)
 print(json.dumps(servers.get(sys.argv[1]), default=str))
 `;
 
+const probeScript = "try:\n import tomllib\nexcept ImportError:\n import tomli";
+let pythonChoice: string | null | undefined;
+
+/** First interpreter that can import tomllib (3.11+) or tomli; null when none. AGENT_V_PYTHON=none forces null. Cached per process. */
+function tomlPython(): string | null {
+  if (pythonChoice !== undefined) return pythonChoice;
+  pythonChoice = null;
+  if (process.env.AGENT_V_PYTHON === "none") return pythonChoice;
+  for (const py of ["python3.13", "python3.12", "python3.11", "python3"]) {
+    const r = spawnSync(py, ["-I", "-c", probeScript], { encoding: "utf8" });
+    if (r.status === 0) { pythonChoice = py; break; }
+  }
+  return pythonChoice;
+}
+
+function serverHeaderRe(id: string): RegExp {
+  const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^\\s*\\[\\s*mcp_servers\\.(?:${escapedId}|"${escapedId}"|'${escapedId}')\\s*\\]\\s*(?:#.*)?$`);
+}
+
 function replaceTomlServerSection(original: string, id: string, server: { command: string; args: string[] }): string | undefined {
   const lines = original.split(/\r?\n/);
-  const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const headerRe = new RegExp(`^\\s*\\[\\s*mcp_servers\\.(?:${escapedId}|"${escapedId}"|'${escapedId}')\\s*\\]\\s*(?:#.*)?$`);
+  const headerRe = serverHeaderRe(id);
   const anyTableRe = /^\s*\[.*\]\s*(?:#.*)?$/;
   const start = lines.findIndex(line => headerRe.test(line));
   if (start < 0) return undefined;
@@ -59,15 +82,41 @@ function replaceTomlServerSection(original: string, id: string, server: { comman
   return [...lines.slice(0, start), ...updatedSection, ...lines.slice(end)].join("\n");
 }
 
+const manualMessage = (block: string) => `could not validate TOML with Python 3.11+ (or tomli); inspect the file and merge this table manually:\n${block}`;
+
+/** Line-based edit for hosts without a TOML-capable Python. Refuses files with multi-line strings, where line scanning is unsafe. */
+function registerWithoutPython(original: string, id: string, server: { command: string; args: string[] }, block: string): string {
+  if (original.includes("'''") || original.includes('"""')) throw new Error(manualMessage(block));
+  const headerRe = serverHeaderRe(id);
+  const lines = original.split(/\r?\n/);
+  const start = lines.findIndex(line => headerRe.test(line));
+  if (start < 0) return original + (original.endsWith("\n") ? "\n" : "\n\n") + block;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) if (/^\s*\[.*\]\s*(?:#.*)?$/.test(lines[i])) { end = i; break; }
+  const body = lines.slice(start + 1, end).join("\n");
+  if (!/^\s*command\s*=/m.test(body) || !/["']mcp["']/.test(body) || !/--folder/.test(body)) throw new Error("Codex MCP server name already in use");
+  const updated = replaceTomlServerSection(original, id, server);
+  if (!updated) throw new Error("Agent V's project table could not be located; update its command and args manually");
+  return updated;
+}
+
 export function registerCodexToml(file: string, id: string, server: { command: string; args: string[] }): string {
   const block = `[mcp_servers.${id}]\ncommand = ${JSON.stringify(server.command)}\nargs = ${JSON.stringify(server.args)}\n`;
   return withFileLock(file + ".agent-v.lock", "configure Codex project", () => {
     const original = existsSync(file) ? readFileSync(file, "utf8") : "";
     if (original === block) return file;
     if (original.trim()) {
+      const py = tomlPython();
+      if (!py) {
+        const updated = registerWithoutPython(original, id, server, block);
+        if (updated === original) return file;
+        if (existsSync(file) && !lstatSync(file).isFile()) throw new Error("expected a regular project config file");
+        atomicWrite(file, updated);
+        return file;
+      }
       const parse = (input: string) => {
-        const r = spawnSync("python3", ["-I", "-c", parseToml, id], { input, encoding: "utf8" });
-        if (r.status !== 0) throw new Error(`could not validate TOML with Python 3.11+; inspect the file and merge this table manually:\n${block}`);
+        const r = spawnSync(py, ["-I", "-c", parseToml, id], { input, encoding: "utf8" });
+        if (r.status !== 0) throw new Error(manualMessage(block));
         return JSON.parse(r.stdout);
       };
       const entry = parse(original);
