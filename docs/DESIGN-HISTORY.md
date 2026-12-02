@@ -74,7 +74,7 @@ The OpenHands Agent Server was chosen to host worker conversations (REST plus an
 
 ## Things we chose not to build
 
-- **A vector database or embeddings for memory.** Lexical retrieval with explicit applicability is explainable; we add semantic retrieval only if real misses justify it.
+- **A vector database or embeddings for memory.** Managed memory uses lexical retrieval with explicit applicability, which is explainable (native memory later added local semantic vectors); we add semantic retrieval only if real misses justify it.
 - **Message brokers, databases or a second orchestrator.** Append-only journals plus file locks cover a single-engineer, local system.
 - **A permanent multi-agent hierarchy.** Roles are worker sessions (implementer, reviewer, investigator, learner) under one supervisor.
 - **Containers as the sandbox.** A Linux container is not equivalent to the per-worker Seatbelt jail for this threat model.

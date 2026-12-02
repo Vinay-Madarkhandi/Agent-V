@@ -6,6 +6,13 @@
 - **Claude Code hooks.** `agent-v native setup claude` (or `all`) writes lifecycle hooks into `settings.json`, preserving other hooks. Use `--no-hooks` to opt out. Hooks recall memories per prompt, save "remember that" directives, record tool activity, checkpoint sessions, and consolidate each session's outcome at `SessionEnd`. Errors go to `hooks.log` and never block Claude.
 - **Memory consolidation.** Recall strengthens memories. Unreinforced candidates and episodic entries fade during dreaming, and recurring episodes across 3 or more sessions generalize into patterns. Dreaming runs at most every 18 hours from hooks.
 - **Experience profile.** Level, XP and career, computed from recorded outcomes. Exposed through the new `experience_profile` MCP tool (13 tools in total) and shown at session start.
+- **Health report.** `agent-v native status` prints a JSON report: per-client MCP, instructions and hooks, store location, the `hooks.log` tail and a live hook self-test, with an overall `ok`.
+- **Uninstall.** `agent-v native uninstall [claude|codex|antigravity|all] [--workspace]` removes only Agent V's MCP entries, fenced instruction blocks and Claude hooks. It never deletes memory stores.
+- **Detected-client setup.** `native setup all` now configures only the clients it detects, reports `skipped` for the rest, and prints next steps on stderr.
+
+### Documentation
+- **Docs overhaul.** README leads with a Linux and macOS quick start; the managed macOS install is a separate section. `docs/NATIVE.md` gains prerequisites, verify, uninstall, troubleshooting and a full command reference. The Claude Code integration page explains `native setup claude` versus `agent-v claude`.
+- **Fixes.** Corrected repository and website links, removed "private repository" wording from the website, and aligned the test count and retrieval descriptions (managed lexical, native semantic vectors).
 
 ## 1.0.0 (unreleased: release candidate)
 

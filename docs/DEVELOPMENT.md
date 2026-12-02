@@ -112,7 +112,7 @@ This release adds tests and removes none:
 - **Clear refusal** of a repository without commits, in the CLI and in the conversation (`test/commands.test.ts`, `test/acp.test.ts`).
 
 **Results for this release candidate:**
-- `SUPERVISOR_IT=1`: **440/440** (41 files), consisting of the original 412 plus 28 new tests (including `test/mcp.test.ts` for the Claude Code integration);
+- `SUPERVISOR_IT=1`: **440/440**, consisting of the original 412 plus 28 new tests (including `test/mcp.test.ts` for the Claude Code integration);
 - unit mode: 414 passed and 26 skipped (the skipped tests need `SUPERVISOR_IT=1`).
 
 See [VALIDATION.md](VALIDATION.md).

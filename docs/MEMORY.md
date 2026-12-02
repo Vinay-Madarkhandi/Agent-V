@@ -65,7 +65,9 @@ flowchart LR
 
 ## Retrieval
 
-**`memory/retrieval.ts` is deterministic and explainable.** It uses no embeddings and no extra model:
+**`memory/retrieval.ts` is deterministic and explainable.** This section covers managed memory, which uses no embeddings and no extra model. Native folder memory differs: it adds local semantic vectors alongside FTS5 (see [NATIVE.md](NATIVE.md)).
+
+Managed retrieval works as follows:
 
 1. **Candidates:** active records in the task's scopes only.
 2. **Applicable:** technologies must match; a matching `notWhen` excludes; a failed path, version or dependency condition marks a record **stale** (shown, never binding).

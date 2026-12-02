@@ -425,7 +425,7 @@ flowchart TD
 ## 16. Trade-offs
 
 - **macOS Seatbelt instead of containers:** strong, inspectable isolation for local workers, at the cost of a macOS-only runtime.
-- **Lexical, explainable retrieval instead of embeddings:** every inclusion and exclusion is explainable, at the cost of missing paraphrases.
+- **Lexical, explainable retrieval instead of embeddings (managed memory; native memory also uses local semantic vectors):** every inclusion and exclusion is explainable, at the cost of missing paraphrases.
 - **Sequential project scheduling:** simpler integration and recovery, at the cost of throughput.
 - **Engineer decisions bound to exact content:** more steps for the engineer, but no decision can be replayed onto different content.
 - **Candidates instead of automatic learning:** slower knowledge growth, but nothing becomes authoritative without the engineer.
