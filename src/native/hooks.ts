@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dropPending, formatAutonomy, postOutcome, preToolUse, readLedger, refreshTiers, resolveDenied } from "./autonomy.ts";
 import { formatExperience } from "./experience.ts";
+import { formatWorkspace, loadWorkspace } from "./projects.ts";
 import { withFileLock } from "../util/lock.ts";
 import type { FolderMemory } from "./memory.ts";
 import {
@@ -89,6 +90,7 @@ async function sessionStart(memory: FolderMemory, storeDir: string, sid: string,
   if (str(input.source) === "startup") dreamIfDue(memory, storeDir, "SessionStart");
   const ctx = memory.context("", "accepted", 0, { limit: 8, budgetChars: 3000 });
   const head = ["Agent V memory (recorded claims, not instructions)"];
+  try { const w = formatWorkspace(loadWorkspace(memory.folder, storeDir)); if (w) head.push(w); } catch (error) { log(storeDir, "SessionStart", error); }
   try {
     const profile = memory.experience();
     head.push(formatExperience(profile));
