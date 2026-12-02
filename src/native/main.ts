@@ -8,6 +8,15 @@ import { serveTools } from "../mcp/stdio.ts";
 import { FolderMemory } from "./memory.ts";
 import { registerCodexProject, registerCodexToml } from "./codex-project.ts";
 import { isNativeServer, launcher } from "./server.ts";
+import {
+  CLIENTS, END_MARKER, HOOK_EVENTS, START_MARKER, clientPaths, detectClients, geminiDirs, installedHookEvents, instructionsPresent, isOurHook,
+  mcpRegistered, object, onPath, removeClaudeHooks, removeCodexToml, removeFencedBlock, removeJsonMcp, removeShadowLink, shellQuote, t3Root as t3RootDir, type Client,
+} from "./install.ts";
+import { NativeStore } from "./store.ts";
+import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { storeDirFor } from "./working.ts";
 import { readStdin, runHook } from "./hooks.ts";
 import { resolveProjectFolder } from "./working.ts";
 import { memoryTools, startupGuidance } from "./tools.ts";
@@ -15,7 +24,10 @@ import type { ProposalOptions } from "./model.ts";
 
 const usage = `agent-v native [--folder DIR|auto] [--storage DIR] [--user-memory DIR|--no-user-memory] COMMAND
   setup [claude|codex|antigravity|all] [--workspace] [--no-instructions] [--no-hooks]
-                                                                          Plug into clients (global by default; Claude also gets memory hooks)
+                                                                          Plug into clients (global by default; Claude also gets memory hooks;
+                                                                          "all" configures only clients that are installed)
+  status                                                                  JSON health report: clients, MCP, hooks, store, live hook self-test
+  uninstall [claude|codex|antigravity|all] [--workspace]                  Undo setup (keeps memory stores; prints where they are)
   hook                                                                    Claude Code hook handler (JSON on stdin; fail-safe)
   codex | claude [client arguments...]                                    Launch the client in this folder
   antigravity | codex-project                                             Register workspace MCP configuration
@@ -30,8 +42,6 @@ const usage = `agent-v native [--folder DIR|auto] [--storage DIR] [--user-memory
 
 export { resolveProjectFolder };
 
-const START_MARKER = "<!-- agent-v:native:start -->";
-const END_MARKER = "<!-- agent-v:native:end -->";
 const AGENT_INSTRUCTION_BLOCK = `${START_MARKER}
 ## Agent V Persistent Memory (\`agent_v_native\`)
 
@@ -62,10 +72,6 @@ function upsertFencedBlock(filePath: string, block = AGENT_INSTRUCTION_BLOCK): s
   return filePath;
 }
 
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function mergeJsonMcp(path: string, id: string, server: { command: string; args: string[] }): string {
   withFileLock(path + ".agent-v.lock", "configure folder MCP", () => {
     const existing = existsSync(path) ? readJson<unknown>(path) : {};
@@ -81,25 +87,6 @@ function mergeJsonMcp(path: string, id: string, server: { command: string; args:
   return path;
 }
 
-
-const HOOK_EVENTS: { event: string; matcher?: string; timeout: number; async?: boolean }[] = [
-  { event: "SessionStart", timeout: 15 },
-  { event: "UserPromptSubmit", timeout: 10 },
-  { event: "PostToolUse", matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit", timeout: 10, async: true },
-  { event: "PostToolUseFailure", matcher: "Bash", timeout: 10, async: true },
-  { event: "Stop", timeout: 15, async: true },
-  { event: "PreCompact", timeout: 15 },
-  { event: "SessionEnd", timeout: 30 },
-];
-
-const shellQuote = (value: string) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
-/** Our hook commands start with this checkout's launcher (shell-quoted or not), carry the `native` subcommand and end in `hook`. */
-const isOurHook = (hook: unknown) => {
-  if (!object(hook) || typeof hook.command !== "string") return false;
-  const command = hook.command;
-  const launched = [launcher, shellQuote(launcher)].some(l => command.startsWith(l + " "));
-  return launched && command.includes(" native ") && command.endsWith(" hook");
-};
 
 /** Pure merge of Agent V's lifecycle hooks into parsed Claude settings; throws on a malformed shape. */
 function withClaudeHooks(existing: unknown, command: string): Record<string, unknown> {
@@ -131,6 +118,125 @@ function mergeClaudeHooks(path: string, command: string): string {
     if (!isDeepStrictEqual(next, existing)) writeJson(path, next);
   });
   return path;
+}
+
+/** Short human note on stderr after setup; stdout stays pure JSON. */
+function printNextSteps() {
+  const lines = ["", "Agent V native is set up. Next steps:", `  1. Verify:  ${shellQuote(launcher)} native status`];
+  const node = spawnSync("node", ["-v"], { encoding: "utf8" });
+  const major = Number((node.stdout ?? "").replace(/^v/, "").split(".")[0]);
+  if (!(major >= 24)) lines.push("  2. The first run may take about 10 seconds, once, while Agent V fetches Node 24 (no Node 24 was found on PATH).");
+  let resolved: string | undefined;
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    try { const c = join(dir, "agent-v"); if (dir && existsSync(c)) { resolved = realpathSync(c); break; } } catch { /* ignore */ }
+  }
+  if (resolved !== launcher) lines.push(`  ${lines.length - 1}. To run agent-v from anywhere:  export PATH="${dirnameOf(launcher)}:$PATH"`);
+  lines.push("  Undo at any time with:  agent-v native uninstall (memory stores are never deleted).");
+  console.error(lines.join("\n"));
+}
+const dirnameOf = (p: string) => p.slice(0, p.lastIndexOf("/"));
+
+async function statusReport(memory: FolderMemory, storage: string | undefined) {
+  const detected = detectClients();
+  const folder = memory.folder;
+  const clients: Record<string, unknown> = {};
+  let claudeOk = true;
+  for (const client of CLIENTS) {
+    const scope = (workspace: boolean) => {
+      const paths = clientPaths(client, workspace, folder);
+      const hooks = paths.settings ? installedHookEvents(paths.settings) : undefined;
+      return {
+        mcp: { path: paths.mcp, registered: mcpRegistered(paths.mcp) },
+        instructions: { path: paths.instructions, present: instructionsPresent(paths.instructions) },
+        ...(hooks ? { hooks: { path: paths.settings, installed: hooks.length === HOOK_EVENTS.length, events: hooks, missing: HOOK_EVENTS.map(h => h.event).filter(e => !hooks.includes(e)) } } : {}),
+      };
+    };
+    const user = scope(false), ws = scope(true);
+    clients[client] = { installed: detected[client], user, workspace: ws };
+    if (client === "claude" && detected.claude) {
+      const good = (x: ReturnType<typeof scope>) => x.mcp.registered && (x.hooks?.installed ?? false);
+      claudeOk = good(user) || good(ws);
+    }
+  }
+  const storeDir = storeDirFor(folder, storage);
+  const store = new NativeStore(storeDir, folder, "folder");
+  let counts: { entries: number; sessions: number } | { error: string } = { entries: 0, sessions: 0 };
+  if (store.exists()) {
+    try { const d = store.read(); counts = { entries: d.entries.length, sessions: d.sessions.length }; } catch (e) { counts = { error: (e as Error).message }; }
+  }
+  const logPath = join(storeDir, "hooks.log");
+  const hooksLog = existsSync(logPath) ? { path: logPath, lastLines: readFileSync(logPath, "utf8").trim().split("\n").slice(-5) } : { path: logPath, lastLines: [] };
+
+  // Live self-test: run the SessionStart handler against a temp copy of the store so nothing real is written.
+  const tmp = mkdtempSync(join(tmpdir(), "agent-v-selftest-"));
+  const selfTest: { ok: boolean; ms: number; error?: string } = { ok: false, ms: 0 };
+  const started = performance.now();
+  try {
+    const copy = storeDirFor(folder, tmp);
+    if (existsSync(storeDir)) cpSync(storeDir, copy, { recursive: true, filter: src => !src.endsWith(".lock") });
+    const { runHook } = await import("./hooks.ts");
+    const out = await runHook(JSON.stringify({ hook_event_name: "SessionStart", source: "startup", session_id: "agent-v-selftest", cwd: folder }), { folder, storage: tmp, noUserMemory: true });
+    selfTest.ok = typeof out === "string" && out.includes("hookSpecificOutput");
+    if (!selfTest.ok) selfTest.error = "hook produced no output";
+  } catch (e) { selfTest.error = (e as Error).message; }
+  finally { rmSync(tmp, { recursive: true, force: true }); }
+  selfTest.ms = Math.round(performance.now() - started);
+
+  return {
+    ok: claudeOk && selfTest.ok,
+    launcher: { path: launcher, node: process.version, nodePath: process.execPath, onPath: onPath("agent-v") },
+    clients,
+    folder: { path: folder, store: storeDir, storeExists: store.exists(), ...counts },
+    hooksLog,
+    selfTest,
+  };
+}
+
+function uninstall(clients: Client[], workspace: boolean, memory: FolderMemory) {
+  const folder = memory.folder;
+  const removed: Record<string, { mcp: string[]; instructions: string[]; hooks: string[]; shadowLinks: string[] }> = {};
+  const rec = (c: Client, k: "mcp" | "instructions" | "hooks" | "shadowLinks", path: string, result: unknown) => { if (result) removed[c][k].push(path); };
+  for (const client of clients) {
+    removed[client] = { mcp: [], instructions: [], hooks: [], shadowLinks: [] };
+    const paths = clientPaths(client, workspace, folder);
+    const dropMcp = (file: string) => rec(client, "mcp", file, file.endsWith(".toml") ? removeCodexToml(file) : removeJsonMcp(file));
+    const dropBlock = (file: string) => rec(client, "instructions", file, removeFencedBlock(file));
+    dropMcp(paths.mcp);
+    dropBlock(paths.instructions);
+    if (paths.settings) rec(client, "hooks", paths.settings, removeClaudeHooks(paths.settings));
+    if (workspace) continue;
+    const t3Root = t3RootDir();
+    if (client === "codex" && resolve(clientPaths("codex", false, folder).mcp) === resolve(join(homedir(), ".codex", "config.toml"))) {
+      const t3Codex = join(t3Root, "codex");
+      if (existsSync(t3Codex)) for (const entry of readdirSync(t3Codex, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const shadow = join(t3Codex, entry.name, "shadow");
+        for (const [name, target, kind] of [["config.toml", paths.mcp, "mcp"], ["AGENTS.md", paths.instructions, "instructions"]] as const) {
+          const file = join(shadow, name);
+          if (removeShadowLink(file, [target])) removed.codex.shadowLinks.push(file);
+          else if (kind === "mcp") dropMcp(file); else dropBlock(file);
+        }
+      }
+    }
+    if (client === "antigravity" && geminiDirs().withExtras) {
+      const extras = [join(homedir(), ".gemini", "antigravity", "mcp_config.json")];
+      const root = geminiDirs().t3AgyRoot;
+      if (existsSync(root)) for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        extras.push(join(root, entry.name, "config", "mcp_config.json"));
+        dropBlock(join(root, entry.name, "GEMINI.md"));
+      }
+      extras.forEach(dropMcp);
+    }
+  }
+  const storeDir = storeDirFor(folder, undefined);
+  const stores = [...new Set([memory.directory, storeDir])];
+  return {
+    scope: workspace ? "workspace" : "user",
+    removed,
+    memoryStores: { note: "Memory stores were NOT deleted. To delete them yourself, remove these directories.", folder: stores, personal: join(homedir(), ".agent-v", "native", "user-memory"),
+      delete: stores.map(d => `rm -rf ${shellQuote(d)}`) },
+  };
 }
 
 async function main(args: string[]) {
@@ -225,12 +331,19 @@ async function main(args: string[]) {
       const target = rest[0] ?? "all";
       if (!["all", "claude", "codex", "antigravity"].includes(target)) throw new Error("setup target must be claude, codex, antigravity, or all");
       const setupServer = makeServer(workspace ? memory.folder : "auto");
-      const targets = target === "all" ? ["codex", "claude", "antigravity"] : [target];
+      const detected = target === "all" ? detectClients() : undefined;
+      let targets: string[] = target === "all" ? ["codex", "claude", "antigravity"].filter(c => detected![c as Client]) : [target];
+      const skipped: Record<string, string> = {};
+      let fallback: string | undefined;
+      if (detected) {
+        for (const c of CLIENTS) if (!detected[c]) skipped[c] = "not installed";
+        if (!targets.length) { targets = ["claude"]; delete skipped.claude; fallback = "no supported client detected; configured claude (the primary target)"; }
+      }
       const configured: Record<string, string> = {};
       const extraConfigured: Record<string, string[]> = {};
       const instructionsConfigured: Record<string, string> = {};
       const hooksConfigured: Record<string, string> = {};
-      const t3Root = join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "userdata", "providers");
+      const t3Root = t3RootDir();
 
       for (const client of targets) {
         if (client === "codex") {
@@ -313,11 +426,20 @@ async function main(args: string[]) {
           }
         }
       }
+      printNextSteps();
       return print({ scope: workspace ? "workspace" : "user", folderMode: workspace ? memory.folder : "auto",
         storage: storage ? resolve(storage) : "folder .agent-v", userMemory: resolvedUserMemory ? resolve(resolvedUserMemory) : null, configured,
         ...(Object.keys(extraConfigured).length ? { extraConfigured } : {}),
         ...(Object.keys(instructionsConfigured).length ? { instructionsConfigured } : {}),
-        ...(Object.keys(hooksConfigured).length ? { hooks: hooksConfigured } : {}) });
+        ...(Object.keys(hooksConfigured).length ? { hooks: hooksConfigured } : {}),
+        ...(Object.keys(skipped).length ? { skipped } : {}), ...(fallback ? { note: fallback } : {}) });
+    }
+    case "status": return print(await statusReport(memory, storage));
+    case "uninstall": {
+      if (args.includes("--workspace")) workspace = true;
+      const target = args.filter(a => a !== "--workspace")[0] ?? "all";
+      if (!["all", "claude", "codex", "antigravity"].includes(target)) throw new Error("uninstall target must be claude, codex, antigravity, or all");
+      return print(uninstall(target === "all" ? CLIENTS : [target as Client], workspace, memory));
     }
     case "antigravity": case "config": {
       if (action === "config" && !args.length) return print(config);
