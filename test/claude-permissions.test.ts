@@ -2,7 +2,7 @@
 // private directories, and must keep denying everything sensitive. The OS sandbox (Seatbelt) is the boundary;
 // these rules are defence in depth, and a conflict between them and required access must stop worker startup.
 import { describe, expect, it, afterAll } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,10 @@ import { SeatbeltSandbox } from "../src/sandbox/sandbox.ts";
 
 const H = homedir();
 const created: string[] = [];
-afterAll(() => { for (const d of created) rmSync(d, { recursive: true, force: true }); delete process.env.SUPERVISOR_HOME; });
+// ~/.openhands may not exist (fresh CI runner); create it for the test and remove it afterwards only if we made it.
+const openhandsDir = join(H, ".openhands");
+const createdOpenhands = !existsSync(openhandsDir);
+afterAll(() => { for (const d of created) rmSync(d, { recursive: true, force: true }); delete process.env.SUPERVISOR_HOME; if (createdOpenhands) rmSync(openhandsDir, { recursive: true, force: true }); });
 
 function repoIn(dir: string): string {
   mkdirSync(join(dir, "src/main/java"), { recursive: true });
@@ -42,6 +45,7 @@ describe.runIf(process.platform === "darwin")("P5B-N1: Claude Code permission ru
   });
 
   it("default location (a home inside ~/.openhands): the worker can read its workspace and private dirs; everything sensitive stays denied", () => {
+    mkdirSync(openhandsDir, { recursive: true });
     const home = mkdtempSync(join(H, ".openhands", "sv-perm-test-")); created.push(home);
     const origin = mkdtempSync(join(tmpdir(), "sv-perm-origin-")); created.push(origin);
     const w = prepare(home, [], origin);
