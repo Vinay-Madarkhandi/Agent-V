@@ -167,13 +167,13 @@ describe("native Claude Code hooks", () => {
       expect(settings.theme).toBe("dark");
       expect(settings.hooks.Stop[0].hooks).toEqual([other]);
       const mine = ours(settings);
-      expect(mine.map(h => h.event).sort()).toEqual(["PostToolUse", "PostToolUseFailure", "PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
+      expect(mine.map(h => h.event).sort()).toEqual(["PostToolUse", "PostToolUseFailure", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
       expect(mine.find(h => h.event === "PostToolUse")).toMatchObject({ matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit", timeout: 10, async: true });
       expect(mine.find(h => h.event === "SessionEnd").timeout).toBe(30);
       expect(mine[0].command).toContain(" native --folder auto ");
       setup();
       expect(readFileSync(settingsPath(), "utf8")).toBe(first);
-      expect(ours(JSON.parse(first))).toHaveLength(7);
+      expect(ours(JSON.parse(first))).toHaveLength(8);
     });
 
     it("leaves a foreign hook that merely looks similar untouched", () => {

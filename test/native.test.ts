@@ -265,7 +265,7 @@ describe("native companion", () => {
       exec(e, "setup", "claude");
       const ok = JSON.parse(exec(e, "status").stdout);
       expect(ok.ok).toBe(true);
-      expect(ok.clients.claude.user.hooks.events).toHaveLength(7);
+      expect(ok.clients.claude.user.hooks.events).toHaveLength(8);
       expect(ok.clients.claude.user.mcp).toEqual({ path: mcpFile(), registered: true });
       expect(ok.launcher.node).toMatch(/^v24/);
       expect(ok.selfTest.ok).toBe(true);

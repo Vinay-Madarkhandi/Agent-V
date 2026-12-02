@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { storeDirFor } from "./working.ts";
 import { readStdin, runHook } from "./hooks.ts";
 import { resolveProjectFolder } from "./working.ts";
+import { CLASSES, GATED, effective, readLedger, refreshTiers, updateLedger } from "./autonomy.ts";
 import { memoryTools, startupGuidance } from "./tools.ts";
 import type { ProposalOptions } from "./model.ts";
 
@@ -38,7 +39,10 @@ const usage = `agent-v native [--folder DIR|auto] [--storage DIR] [--user-memory
   graph [OPTIONS_JSON] | handoff GOAL [OPTIONS_JSON]
   propose TEXT EVIDENCE [OPTIONS_JSON] | accept ID | reject ID
   show ID | invalidate ID REASON | feedback ID useful|unhelpful|contradicted EVIDENCE
-  checkpoint JSON | session ID | finish JSON`;
+  checkpoint JSON | session ID | finish JSON
+  autonomy                                                                Trust ledger, tiers, human-gated classes (always ask)
+  autonomy guidance on|off                                                Tier guidance only; the human gate for business-critical actions cannot be turned off
+  autonomy reset [CLASS@AREA]                                             Forget approval history (all, or one key)`;
 
 export { resolveProjectFolder };
 
@@ -296,6 +300,25 @@ async function main(args: string[]) {
     case "mcp": {
       if (!noAutoDream && !args.includes("--no-auto-dream")) memory.dream({ onlyIfExists: true });
       return serveTools(memoryTools(memory), id, startupGuidance(memory));
+    }
+    case "autonomy": {
+      const dir = memory.directory;
+      const sub = args[0];
+      if (sub === "on" || sub === "off") throw new Error("The human gate cannot be switched off. Use: autonomy guidance on|off (tier guidance only).");
+      if (sub === "guidance") {
+        if (args[1] !== "on" && args[1] !== "off") throw new Error("usage: autonomy guidance on|off");
+        updateLedger(dir, l => { l.enabled = args[1] === "on"; });
+      } else if (sub === "reset") {
+        updateLedger(dir, l => { if (args[1]) delete l.classes[args[1]]; else l.classes = {}; });
+      } else if (sub) throw new Error(usage);
+      try { refreshTiers(dir, memory.experience()); } catch { /* tiers are informational */ }
+      const l = readLedger(dir);
+      return print({
+        guidance: l.enabled, level: l.level, tiersAt: l.tiersAt, tiers: l.tiers ?? {},
+        humanGated: Object.fromEntries(CLASSES.map(c => [c, "always ask (human-gated)"])),
+        note: "Business-critical actions always ask at every tier; only an explicit instruction in the user's current prompt passes. The ledger is history only.",
+        effective: effective(l), history: l.classes, pending: Object.keys(l.pending).length, gatedClasses: GATED.length,
+      });
     }
     case "seed": return print(memory.seed());
     case "dream": return print(memory.dream());
