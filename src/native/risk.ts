@@ -16,7 +16,7 @@ const WRAP_ARGFLAGS: Record<string, string[]> = {
   xargs: ["-I", "-n", "-P", "-d", "-L", "-s", "-E", "-a"], stdbuf: ["-i", "-o", "-e"],
 };
 const NEVER = "\0never";
-const DANGER = /\b(rm|rmdir|rmtree|rmSync|unlink|push|drop|delete|truncate|flush|publish|deploy|destroy|reset|clean|os\.system|subprocess|execSync)\b/i;
+const DANGER = /\b(rm|rmdir|rmtree|rmSync|unlink|push|drop|delete|truncate|flush|publish|deploy|destroy|reset|clean|os\.system|subprocess|execSync|remove_dir_all|unlinkSync|os\.remove)\b|\brm_rf\b/i;
 
 /* ---------------- parsing ---------------- */
 
@@ -43,20 +43,54 @@ function splitSegments(cmd: string): Seg[] {
 
 function words(seg: string): string[] {
   const out: string[] = [];
-  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|((?:[^\s"'\\]|\\.)+)/g;
+  // alternatives: "dq", 'sq', redirect/heredoc operator, plain word (never contains < or >)
+  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|((?:&|\d+)?>>?\|?|<{1,3})|((?:[^\s"'\\<>]|\\.)+)/g;
   let cur = "", last = -1, m: RegExpExecArray | null;
   while ((m = re.exec(seg))) {
+    if (m[3] !== undefined) { if (cur) out.push(cur); cur = ""; out.push(m[3]); last = -1; continue; }
     if (m.index !== last && cur) { out.push(cur); cur = ""; }
-    cur += m[1] ?? m[2] ?? (m[3] ?? "").replace(/\\(.)/g, "$1");
+    cur += m[1] ?? m[2] ?? (m[4] ?? "").replace(/\\(.)/g, "$1");
     last = re.lastIndex;
   }
   if (cur) out.push(cur);
   return out;
 }
 
-/** Quoted heredoc bodies are literal data, never executed: drop them so commit messages don't look dangerous. */
-const stripHeredocs = (s: string) => s.replace(/<<-?\s*(['"])(\w+)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, "<<HEREDOC");
+const INTERPRETERS = /^(sh|bash|zsh|dash|python[0-9.]*|node|nodejs|perl|ruby|php|psql|mysql|sqlite3|deno|bun)$/;
+const HEREDOC = /(?<!<)<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\n|$|\))/g;
+
+/**
+ * A heredoc body is data when consumed by cat/tee/read/git commit, so quoted bodies are dropped from the text
+ * (commit messages must not look dangerous). When the same line feeds an interpreter (`bash <<EOF`,
+ * `python - <<EOF`, `cat <<EOF | bash`), the body is opaque-risky if it holds a danger token, and is also
+ * classified as shell or SQL.
+ */
+function extractHeredocs(cmd: string, folder: string, depth: number): { text: string; extra: Risk[] } {
+  const extra: Risk[] = [];
+  const text = cmd.replace(HEREDOC, (full, quote: string, _delim: string, body: string, offset: number) => {
+    const lineStart = cmd.lastIndexOf("\n", offset) + 1;
+    const nl = cmd.indexOf("\n", offset);
+    const line = cmd.slice(lineStart, nl < 0 ? cmd.length : nl);
+    const cmds = splitSegments(line).map(sg => unwrap(words(sg.text)).t).filter(t => t.length).map(t => basename(t[0]));
+    const consumers = cmds.filter(c => INTERPRETERS.test(c));
+    if (consumers.length) {
+      if (DANGER.test(body)) extra.push({ cls: "opaque-risky", area: "*", sig: [NEVER], never: true });
+      if (consumers.some(c => SHELLS.has(c)) && depth < 3) extra.push(...commandRisks(body, folder, depth + 1));
+      if (consumers.some(c => /^(psql|mysql|sqlite3)$/.test(c))) for (const g of sqlRisk(body) ?? []) extra.push({ cls: "db-destructive", area: "*", sig: g });
+    }
+    return quote ? full.slice(0, full.indexOf("\n")) : full;
+  });
+  return { text, extra };
+}
 const blankSingles = (s: string) => s.replace(/'[^']*'/g, "''");
+
+const REDIRECT = /^((&|\d+)?>>?\|?|<{1,3})$/;
+/** Drop redirect operators and their operand so they never count as command arguments. */
+function stripRedirects(t: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < t.length; i++) { if (REDIRECT.test(t[i])) i++; else out.push(t[i]); }
+  return out;
+}
 
 const isEnvAssign = (w: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
 
@@ -99,26 +133,32 @@ function pathArea(folder: string, p: string): string {
 function isSafeDelete(folder: string, p: string): boolean {
   if (/[$`]/.test(p)) return false;
   const abs = posix.normalize(resolve(folder, p));
-  return (abs.startsWith("/tmp/") && !(abs + "/").startsWith(folder + "/")) || abs.split("/").some(s => SAFE_DIRS.has(s));
+  return (abs.startsWith("/tmp/") && !folder.startsWith("/tmp/")) || abs.split("/").some(s => SAFE_DIRS.has(s));
 }
 
-const sigFor = (p: string): string[] => {
-  if (!p || /[$`*?{]/.test(p)) return [NEVER];
+/** Signature tokens of a delete target; NEVER for anything too broad or unresolvable to name (/, ., .., ~, $HOME, globs, absolute paths outside the project). */
+const sigFor = (p: string, folder: string): string[] => {
+  if (!p || /[$`*?{~]/.test(p) || /^(\.\/?|\.\.\/?|\/)$/.test(p)) return [NEVER];
+  const abs = resolve(folder, p), rel = relative(folder, abs);
+  if (!rel || rel.startsWith("..") || (p.startsWith("/") && !(abs + "/").startsWith(folder + "/"))) return [NEVER];
   const clean = p.replace(/\/+$/, "").replace(/^\.\//, "");
   return [...new Set([basename(clean).toLowerCase(), clean.toLowerCase()])].filter(Boolean);
 };
+const deleteRisk = (folder: string, p: string): Risk => {
+  const sig = sigFor(p, folder);
+  return { cls: "recursive-delete", area: pathArea(folder, p), sig, ...(sig[0] === NEVER ? { never: true } : {}) };
+};
 
 function deleteRisks(folder: string, targets: string[]): Risk[] {
-  const risky = targets.filter(p => !isSafeDelete(folder, p));
   if (!targets.length) return [{ cls: "recursive-delete", area: "*", sig: [NEVER], never: true }];
-  return risky.map(p => ({ cls: "recursive-delete", area: pathArea(folder, p), sig: sigFor(p), ...(sigFor(p)[0] === NEVER ? { never: true } : {}) }));
+  return targets.filter(p => !isSafeDelete(folder, p)).map(p => deleteRisk(folder, p));
 }
 
 /* ---------------- sensitive paths ---------------- */
 
 const SECRETISH = new Set(["secrets", "secret", "credentials", "credential"]);
 const CI_FILES = new Set([".gitlab-ci.yml", ".travis.yml", "jenkinsfile", "azure-pipelines.yml", "bitbucket-pipelines.yml", "appveyor.yml"]);
-const DIR_RULES = new Set([".github", ".circleci", "migrations", "migrate"]);
+const DIR_RULES = new Set([".github", ".gitlab", ".circleci", "migrations", "migrate"]);
 
 /**
  * Shared by the edit tools and Bash writes. `p` is relative to the project (or just a basename for paths
@@ -142,7 +182,7 @@ export function isSensitivePath(p: string): string[] | null {
   if (!hits.length) return null;
   const all = new Set<string>();
   for (const h of hits) { all.add(h); all.add(h.replace(/s$/, "")); }
-  if (dirs.includes(".github") || dirs.includes(".circleci")) { all.add("ci"); all.add("workflow"); all.add("workflows"); all.add("github"); all.add(file); all.add(stem); }
+  if (dirs.includes(".github") || dirs.includes(".gitlab") || dirs.includes(".circleci")) { all.add("ci"); all.add("workflow"); all.add("workflows"); all.add("github"); all.add(file); all.add(stem); }
   if (dirs.some(d => d === "migrations" || d === "migrate" || d === "versions")) { all.add("migration"); all.add("migrations"); all.add(file); all.add(stem); }
   return [...all];
 }
@@ -158,12 +198,11 @@ function sensitiveRisk(folder: string, p: string): Risk | null {
 
 /** Targets that a Bash segment writes to, for the commands the gate cares about. */
 function writeTargets(cmd: string, args: string[], t: string[]): string[] {
-  const pos = args.filter(a => !a.startsWith("-")), flags = args.filter(a => a.startsWith("-"));
+  const pos = args.filter(a => !a.startsWith("-") && !/^(&|\d+)?>>?\|?$|^<{1,3}$/.test(a)), flags = args.filter(a => a.startsWith("-"));
   const out: string[] = [];
   // redirections (any command)
   for (let i = 0; i < t.length; i++) {
-    const m = /^\d?>>?\|?(.*)$/.exec(t[i]);
-    if (m && !/^\d?>&/.test(t[i])) out.push(m[1] || t[i + 1] || "");
+    if (/^(&|\d+)?>>?\|?$/.test(t[i]) && t[i + 1] && !t[i + 1].startsWith("&")) out.push(t[i + 1]);
   }
   switch (cmd) {
     case "tee": out.push(...pos); break;
@@ -181,22 +220,22 @@ function writeTargets(cmd: string, args: string[], t: string[]): string[] {
 
 const cleanName = (s: string) => s.replace(/["'`\[\];)]/g, "").split(".").pop()!.toLowerCase();
 
-/** Names touched by destructive SQL/Mongo/Redis text, or null when none found. */
-function sqlRisk(text: string): string[] | null {
-  const names: string[] = [];
-  let hit = false;
-  const grab = (re: RegExp) => { for (const m of text.matchAll(re)) { hit = true; if (m[1]) names.push(cleanName(m[1])); } };
-  grab(/\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\s+(?:IF\s+EXISTS\s+)?(\S+)/gi);
+/** One signature group per destructive target (each must be authorized), or null when none found. */
+function sqlRisk(text: string): string[][] | null {
+  const groups: string[][] = [];
+  const named = new Set<string>();
+  const grab = (re: RegExp) => { for (const m of text.matchAll(re)) { if (m[1]) named.add(cleanName(m[1])); else groups.push(["database", "db", "table"]); } };
+  grab(/\bDROP\s+(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW)\s+(?:IF\s+EXISTS\s+)?(\S+)/gi);
   grab(/\bTRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?(\S+)/gi);
   grab(/\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(\S+)[^;]*\bDROP\b/gi);
-  grab(/\bFLUSH(?:ALL|DB)\b/gi);
-  if (/\bdropDatabase\b|\.drop\s*\(/.test(text)) { hit = true; names.push("database", "db", "collection"); }
   for (const stmt of text.split(";")) {
     const del = /\bDELETE\s+FROM\s+(\S+)([^;]*)/i.exec(stmt);
-    if (del && !/\bWHERE\b/i.test(del[2])) { hit = true; names.push(cleanName(del[1])); }
+    if (del && !/\bWHERE\b/i.test(del[2])) named.add(cleanName(del[1]));
   }
-  if (/\bFLUSH(ALL|DB)\b/i.test(text)) names.push("redis", "cache", "flush");
-  return hit ? (names.length ? names : ["database", "db", "table"]) : null;
+  for (const n of named) groups.push([n]);
+  if (/\bFLUSH(ALL|DB)\b/i.test(text)) groups.push(["redis", "cache", "flush", "flushall", "flushdb"]);
+  if (/\bdropDatabase\b|\.drop\s*\(/.test(text)) groups.push(["database", "db", "collection"]);
+  return groups.length ? groups : null;
 }
 
 /* ---------------- per-tool segment classifiers ---------------- */
@@ -217,7 +256,7 @@ function gitRisks(args: string[], folder: string): Risk[] {
       const force = hasFlag(/^(-f|--force(-with-lease|-if-includes)?(=.*)?)$/) || hasFlag(/^-[a-zA-Z]*f[a-zA-Z]*$/) || pos.some(a => a.startsWith("+"));
       const dsts = pos.slice(1).map(r => r.replace(/^\+/, "").split(":").pop()!.replace(/^refs\/(heads|tags)\//, "")).filter(Boolean);
       const names = dsts.map(d => d.toLowerCase());
-      if (force) out.push({ cls: "git-force-push", area: "*", sig: names });
+      if (force) for (const n of names.length ? names : [undefined]) out.push({ cls: "git-force-push", area: "*", sig: n ? [n] : [] });
       if (hasFlag(/^(--mirror|--delete|-d)$/) || pos.some(a => a.startsWith(":"))) out.push(hist(["delete", "mirror", "branch", "remote"], names));
       if (hasFlag(/^--(tags|follow-tags)$/) || dsts.some(d => VERSION_REF.test(d))) out.push({ cls: "publish-deploy", area: "*", sig: ["tag", "tags", "release", "version", "git", ...names] });
       if (pos[0] === "heroku") out.push({ cls: "publish-deploy", area: "*", sig: ["heroku"] });
@@ -238,6 +277,7 @@ function gitRisks(args: string[], folder: string): Risk[] {
     }
     case "stash": if (pos[0] === "drop" || pos[0] === "clear") out.push(hist(["stash"])); break;
     case "branch": if (flags.includes("-D") || (hasFlag(/^--delete$|^-d$/) && hasFlag(/^(--force|-f)$/))) out.push(hist(["branch"], pos.map(p => p.toLowerCase()))); break;
+    case "tag": if (hasFlag(/^(-d|--delete)$/)) out.push(hist(["tag", "tags", "delete"], pos.map(p => p.toLowerCase()))); break;
     case "reflog": if (pos[0] === "expire") out.push(hist(["reflog", "expire"])); break;
     case "gc": if (flags.some(f => f.startsWith("--prune=now"))) out.push(hist(["gc", "prune"])); break;
     case "worktree": if (pos[0] === "remove" && hasFlag(/^(--force|-f)$/)) out.push(hist(["worktree"])); break;
@@ -248,13 +288,16 @@ function gitRisks(args: string[], folder: string): Risk[] {
   return out;
 }
 
+const RUN_SCRIPT = /^(deploy|release|publish|rollback|prod)/;
+const SCRIPT_NAME = /^(deploy|release|publish|rollback|teardown|destroy)([._-].*)?(\.sh|\.py|\.js|\.ts)?$/;
+
 function publishRisk(cmd: string, args: string[], sub: string | undefined): Risk | null {
   const nonflags = args.filter(a => !a.startsWith("-"));
   const has = (...w: string[]) => args.some(a => w.includes(a));
   let hit = false;
   switch (cmd) {
-    case "npm": case "pnpm": case "bun": hit = sub === "publish"; break;
-    case "yarn": hit = sub === "publish" || (nonflags[0] === "npm" && nonflags[1] === "publish"); break;
+    case "npm": case "pnpm": case "bun": hit = sub === "publish" || (/^(run|run-script)$/.test(sub ?? "") && RUN_SCRIPT.test(nonflags[1] ?? "")) || (cmd === "pnpm" && RUN_SCRIPT.test(sub ?? "") && sub !== "publish"); break;
+    case "yarn": hit = sub === "publish" || (nonflags[0] === "npm" && nonflags[1] === "publish") || (/^(run|run-script)$/.test(sub ?? "") && RUN_SCRIPT.test(nonflags[1] ?? "")) || RUN_SCRIPT.test(sub ?? ""); break;
     case "cargo": hit = sub === "publish"; break;
     case "twine": hit = sub === "upload"; break;
     case "gem": hit = sub === "push"; break;
@@ -271,7 +314,11 @@ function publishRisk(cmd: string, args: string[], sub: string | undefined): Risk
     case "netlify": hit = sub === "deploy"; break;
     case "vercel": hit = sub === "deploy" || has("--prod", "--production"); break;
     case "gcloud": hit = has("deploy", "delete"); break;
-    case "aws": hit = (nonflags[0] === "s3" && (nonflags[1] === "rm" || nonflags[1] === "rb")) || (nonflags[0] === "cloudformation" && (nonflags[1] === "deploy" || nonflags[1] === "delete-stack")) || (nonflags[0] === "lambda" && nonflags[1] === "update-function-code"); break;
+    case "aws": hit = (nonflags[0] === "s3" && (nonflags[1] === "rm" || nonflags[1] === "rb")) || (nonflags[0] === "cloudformation" && (nonflags[1] === "deploy" || nonflags[1] === "delete-stack")) || (nonflags[0] === "lambda" && nonflags[1] === "update-function-code") || (nonflags[0] === "s3" && nonflags[1] === "sync" && has("--delete")); break;
+    case "az": hit = has("deploy", "delete"); break;
+    case "heroku": hit = args.some(a => /^(releases:rollback|apps:destroy)/.test(a)); break;
+    case "ansible-playbook": hit = true; break;
+    case "cap": hit = args.some(a => /(^|:)deploy/.test(a)); break;
     case "pulumi": hit = sub === "up" || sub === "destroy"; break;
     case "cdk": hit = sub === "deploy" || sub === "destroy"; break;
     case "terraform": case "tofu": hit = sub === "apply" || sub === "destroy"; break;
@@ -279,7 +326,9 @@ function publishRisk(cmd: string, args: string[], sub: string | undefined): Risk
     case "docker": hit = sub === "push"; break;
     case "make": hit = nonflags.some(a => /^(deploy|release|publish)([-_:.].*)?$|^prod/.test(a)); break;
   }
-  return hit ? { cls: "publish-deploy", area: "*", sig: [cmd === "sls" ? "serverless" : cmd] } : null;
+  const extra = cmd === "ansible-playbook" ? ["ansible", "playbook"] : cmd === "cap" ? ["capistrano", "deploy"] : [];
+  const scriptName = /^(npm|pnpm|yarn|bun)$/.test(cmd) ? [nonflags[1] ?? "", sub ?? ""].filter(x => RUN_SCRIPT.test(x)) : [];
+  return hit ? { cls: "publish-deploy", area: "*", sig: [cmd === "sls" ? "serverless" : cmd, ...extra, ...scriptName] } : null;
 }
 
 const isInterpreterOneLiner = (cmd: string, args: string[]) =>
@@ -289,7 +338,8 @@ const isInterpreterOneLiner = (cmd: string, args: string[]) =>
 const SSH_ARGFLAGS = new Set(["-p", "-i", "-l", "-o", "-F", "-J", "-L", "-R", "-D", "-b", "-c", "-e", "-m", "-O", "-S", "-W", "-w"]);
 
 function segmentRisks(seg: Seg, whole: string, folder: string, depth: number): Risk[] {
-  const { t, shellEscape } = unwrap(words(seg.text));
+  const { t: tAll, shellEscape } = unwrap(words(seg.text));
+  const t = stripRedirects(tAll);
   if (!t.length) return [];
   const cmd = basename(t[0]), args = t.slice(1), out: Risk[] = [];
   const sub = args.find(a => !a.startsWith("-"));
@@ -318,12 +368,23 @@ function segmentRisks(seg: Seg, whole: string, folder: string, depth: number): R
     const execRm = ei >= 0 && /^(rm|shred)$/.test(basename(args[ei + 1] ?? ""));
     if (args.includes("-delete") || execRm) {
       const root = args.find(a => !a.startsWith("-") && !/^[(!]/.test(a)) ?? ".";
-      if (!isSafeDelete(folder, root)) out.push({ cls: "recursive-delete", area: pathArea(folder, root), sig: sigFor(root), ...(sigFor(root)[0] === NEVER ? { never: true } : {}) });
+      if (!isSafeDelete(folder, root)) out.push(deleteRisk(folder, root));
     }
   }
 
   const pub = publishRisk(cmd, args, sub);
   if (pub) out.push(pub);
+  if (cmd === "gh" && args[0] === "pr" && args[1] === "merge") out.push(star("git-push-protected", ["pr", "merge"]));
+  // running a release-like script, directly or through an interpreter
+  const scriptOf = (w?: string) => { const b = w ? basename(w) : ""; return SCRIPT_NAME.test(b) ? b : undefined; };
+  const script = scriptOf(t[0]) ?? (INTERPRETERS.test(cmd) ? scriptOf(args.find(a => !a.startsWith("-"))) : undefined);
+  if (script) out.push(star("publish-deploy", [script.toLowerCase(), script.toLowerCase().replace(/\.[^.]*$/, ""), /^[a-z]+/i.exec(script)![0].toLowerCase()]));
+
+  // mv to /dev/null is a delete; container volume/prune commands destroy data
+  if (cmd === "mv") { const p = args.filter(a => !a.startsWith("-")); if (p.length >= 2 && p[p.length - 1] === "/dev/null") out.push(...deleteRisks(folder, p.slice(0, -1))); }
+  const dockerSub = cmd === "docker" ? args.filter(a => !a.startsWith("-")) : cmd === "docker-compose" ? ["compose", ...args.filter(a => !a.startsWith("-"))] : [];
+  if ((dockerSub[0] === "compose" && dockerSub[1] === "down" && args.some(a => a === "--volumes" || /^-[a-zA-Z]*v/.test(a))) ||
+    (dockerSub[0] === "volume" && /^(rm|prune)$/.test(dockerSub[1] ?? "")) || (dockerSub[0] === "system" && dockerSub[1] === "prune")) out.push(star("recursive-delete", ["docker", "volume", "volumes", "prune", "compose"]));
 
   // destructive databases
   const pi = t.findIndex(w => basename(w) === "prisma");
@@ -336,16 +397,18 @@ function segmentRisks(seg: Seg, whole: string, folder: string, depth: number): R
   if (ri >= 0 && t.slice(ri + 1).some(a => /^db:(drop|reset|rollback|schema:load|migrate:reset)/.test(a))) out.push(star("db-destructive", ["rails", "rake", "database", "db"]));
   if (t.some(w => basename(w) === "manage.py" || basename(w) === "django-admin") && t.includes("flush")) out.push(star("db-destructive", ["flush", "django", "database", "db"]));
   if (cmd === "alembic" && sub === "downgrade") out.push(star("db-destructive", ["alembic", "downgrade", "database", "db", "migration"]));
+  if (cmd === "mysqladmin" && args.includes("drop")) out.push(star("db-destructive", [cleanName(args[args.indexOf("drop") + 1] ?? "database"), "database", "db"]));
+  if (t.some(w => /^migrate:rollback/.test(w))) out.push(star("db-destructive", ["knex", "migration", "migrations", "database", "db", "rollback"]));
+  if (t.some(w => /^db:migrate:undo/.test(w))) out.push(star("db-destructive", ["sequelize", "migration", "migrations", "database", "db", "undo"]));
   if (cmd === "dropdb" || cmd === "dropuser") out.push(star("db-destructive", [cleanName(args.filter(a => !a.startsWith("-")).pop() ?? "database"), "database", "db"]));
   if (SQL_CLIENTS.has(cmd)) {
-    const names = sqlRisk(whole);
-    if (names) out.push(star("db-destructive", names));
-    const fromFile = (cmd === "psql" && args.some(a => a === "-f" || a.startsWith("--file") || /^-f./.test(a))) || t.some(w => w === "<" || (w.startsWith("<") && !w.startsWith("<<")));
+    for (const g of sqlRisk(whole) ?? []) out.push(star("db-destructive", g));
+    const fromFile = (cmd === "psql" && args.some(a => a === "-f" || a.startsWith("--file") || /^-f./.test(a))) || tAll.includes("<");
     if (fromFile) out.push(star("db-destructive", [NEVER], { never: true, note: "SQL is read from a file, which cannot be inspected." }));
   }
 
   // writes to sensitive files from Bash
-  for (const target of writeTargets(cmd, args, t)) {
+  for (const target of writeTargets(cmd, args, tAll.slice(1))) {
     const r = sensitiveRisk(folder, target);
     if (r) out.push(r);
   }
@@ -353,8 +416,8 @@ function segmentRisks(seg: Seg, whole: string, folder: string, depth: number): R
 }
 
 function commandRisks(cmd: string, folder: string, depth: number): Risk[] {
-  const whole = stripHeredocs(cmd);
-  return splitSegments(whole).flatMap(seg => segmentRisks(seg, whole, folder, depth));
+  const { text: whole, extra } = extractHeredocs(cmd, folder, depth);
+  return [...splitSegments(whole).flatMap(seg => segmentRisks(seg, whole, folder, depth)), ...extra];
 }
 
 /** Every business-critical risk in a tool call. Empty means routine; any internal error means empty (fail open). */
@@ -380,11 +443,11 @@ const NEGATED = /\b(don'?t|do not|never|no|not|without|avoid|stop|shouldn'?t|can
 const GENERIC = "run|execute|do";
 const VERBS: Record<string, { verbs: string; kw: RegExp; kwAlways?: boolean }> = {
   "git-force-push": { verbs: "force[- ]?push|force|push", kw: /\bforce|--force|\s-f\b/, kwAlways: true },
-  "git-push-protected": { verbs: "push", kw: /\bpush\b/ },
+  "git-push-protected": { verbs: "push|merge", kw: /\bpush|\bmerge/ },
   "git-history-rewrite": { verbs: "reset|hard[- ]reset|discard|clean|delete|remove|restore|rewrite|drop|clear|wipe|prune|expire|checkout|revert|undo|stash|squash|abandon", kw: /reset|discard|clean|restore|checkout|branch|stash|reflog|rewrite|prune|delete|drop/ },
   "recursive-delete": { verbs: "delete|remove|rm|wipe|nuke|erase|purge|destroy|clear|clean|trash|shred", kw: /\brm\b|delete|remove|wipe|erase|shred|purge|find/ },
   "db-destructive": { verbs: "drop|delete|truncate|wipe|reset|flush|remove|purge|downgrade|rollback|empty|clear|destroy", kw: /drop|truncate|delete|flush|reset|rollback|downgrade|wipe|migrate/ },
-  "publish-deploy": { verbs: "publish|deploy|release|ship|push|upload|apply|roll[- ]?out|promote|destroy|delete|uninstall|rollback|remove|tag|launch|install|upgrade|update|cut", kw: /publish|deploy|release|ship|push|upload|apply|rollout|promote|destroy|delete|install|upgrade|tag/ },
+  "publish-deploy": { verbs: "teardown|publish|deploy|release|ship|push|upload|apply|roll[- ]?out|promote|destroy|delete|uninstall|rollback|remove|tag|launch|install|upgrade|update|cut", kw: /teardown|rollback|publish|deploy|release|ship|push|upload|apply|rollout|promote|destroy|delete|install|upgrade|tag/ },
   "sensitive-edit": { verbs: "edit|update|change|modify|add|write|rotate|fix|create|set|put|remove|delete|replace|rename|move|copy|append|configure|regenerate|touch|tweak|patch", kw: /edit|update|change|modify|write|rotate|create|set|replace|rename|move|copy|append|configure|patch|fix/ },
 };
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -397,7 +460,7 @@ const mentions = (sentence: string, tok: string) => new RegExp(`(?<![\\w./-])${e
  */
 export function authorizes(prompt: string, risk: Risk): boolean {
   const spec = VERBS[risk.cls];
-  if (!spec || risk.never || risk.sig.includes(NEVER)) return false;
+  if (!spec || risk.never || !risk.sig.length || risk.sig.includes(NEVER)) return false;
   const text = prompt.toLowerCase().trim();
   for (let s of text.split(/(?<=[.!?;])\s+|\n+/)) {
     s = s.trim();
@@ -406,7 +469,7 @@ export function authorizes(prompt: string, risk: Risk): boolean {
     const specific = new RegExp(`^(${spec.verbs})\\b`).test(s);
     const generic = new RegExp(`^(${GENERIC})\\b`).test(s) && spec.kw.test(s);
     if (!(specific || generic) || (spec.kwAlways && !spec.kw.test(s))) continue;
-    if (!risk.sig.length || risk.sig.some(tok => mentions(s, tok))) return true;
+    if (risk.sig.some(tok => mentions(s, tok))) return true;
   }
   return false;
 }

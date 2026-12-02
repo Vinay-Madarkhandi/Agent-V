@@ -35,7 +35,7 @@ describe("classifyRisk", () => {
     ["git reset --hard HEAD~1", "git-history-rewrite"], ["git reset --soft HEAD~1", null], ["git clean -fdx", "git-history-rewrite"],
     ["git checkout -- .", "git-history-rewrite"], ["git restore .", "git-history-rewrite"], ["git branch -D old", "git-history-rewrite"], ["git branch -d old", null],
     ["git status", null], ["git commit -m 'rm -rf / && git push -f'", null],
-    ["rm -rf src/legacy", "recursive-delete"], ["rm -rf node_modules", null], ["rm -rf dist build", null], ["rm -rf /tmp/x", null], ["rm file.txt", null],
+    ["rm -rf src/legacy", "recursive-delete"], ["rm -rf node_modules", null], ["rm -rf dist build", null], ["rm file.txt", null],
     ["cd x && sudo rm -fr docs", "recursive-delete"], ["FOO=1 rm -r src", "recursive-delete"], ["bash -c \"rm -rf src\"", "recursive-delete"], ["ls | rm -rf $DIR", "recursive-delete"],
     ["psql -c 'DROP TABLE users'", "db-destructive"], ["mysql -e 'DELETE FROM t'", "db-destructive"], ["psql -c \"DELETE FROM t WHERE id=1\"", null],
     ["echo 'DROP TABLE x' | psql db", "db-destructive"], ["npx prisma migrate reset", "db-destructive"], ["rails db:drop", "db-destructive"],
@@ -50,6 +50,10 @@ describe("classifyRisk", () => {
   ];
   it.each(edits)("Edit %s -> %s", (file, cls) => expect(classifyRisk("Edit", { file_path: join(folder, file) }, folder)?.cls ?? null).toBe(cls));
 
+  it("treats /tmp as scratch unless the project itself lives there", () => {
+    expect(classifyRisk("Bash", { command: "rm -rf /tmp/x" }, "/home/proj")).toBeNull();
+    expect(classifyRisk("Bash", { command: "rm -rf /tmp/x" }, folder)?.cls).toBe("recursive-delete");
+  });
   it("derives the area from the path", () => {
     expect(classifyRisk("Bash", { command: "rm -rf src/api/old" }, folder)).toEqual({ cls: "recursive-delete", area: "src/api" });
     expect(classifyRisk("Bash", { command: "git push -f" }, folder)?.area).toBe("*");
@@ -108,8 +112,8 @@ describe("human gate", () => {
     }
     await say("delete the src directory");
     expect(await pre(bash("rm -rf src"), "y1")).toBeUndefined();
-    await say("force push this branch");
-    expect(await pre(bash("git push -f"), "y2")).toBeUndefined();
+    await say("force push this branch to main");
+    expect(await pre(bash("git push -f origin main"), "y2")).toBeUndefined();
   });
 });
 
@@ -306,5 +310,68 @@ describe("verifier regressions", () => {
     await pre(bash("rm -rf src"), "g1");
     const st = spawnSync("git", ["status", "--porcelain"], { cwd: folder, encoding: "utf8" });
     expect(st.stdout).toBe("");
+  });
+});
+
+describe("re-verification regressions", () => {
+  const all = (cmd: string) => classifyAll("Bash", { command: cmd }, folder).map(r => r.cls);
+  const asks = async (cmd: string, prompt: string) => { await say(prompt); return decision(await pre(bash(cmd), "v" + Math.random()))?.permissionDecision === "ask"; };
+
+  it("1. heredoc bodies fed to interpreters are opaque and also classified; data heredocs stay quiet", () => {
+    expect(all("bash <<'EOF'\nrm -rf src\nEOF")).toEqual(expect.arrayContaining(["opaque-risky", "recursive-delete"]));
+    expect(all("bash -s <<'EOF'\ngit push -f origin x\nEOF")).toEqual(expect.arrayContaining(["opaque-risky", "git-force-push"]));
+    expect(all("python3 - <<'EOF'\nimport shutil; shutil.rmtree('x')\nEOF")).toContain("opaque-risky");
+    expect(all("cat <<'EOF' | bash\nrm -rf src\nEOF")).toEqual(expect.arrayContaining(["opaque-risky", "recursive-delete"]));
+    expect(all("node <<'EOF'\nrequire('fs').rmSync('x')\nEOF")).toContain("opaque-risky");
+    expect(all("psql <<'EOF'\nDROP TABLE users;\nEOF")).toContain("db-destructive");
+    expect(all("git commit -m \"$(cat <<'EOF'\nrm -rf src && git push -f\nEOF\n)\"")).toEqual([]);
+    expect(all("cat <<'EOF' > notes.md\nrm -rf x\nEOF")).toEqual([]);
+    expect(all("tee notes.md <<'EOF'\ndrop table x\nEOF")).toEqual([]);
+    expect(all("bash -s <<'EOF'\necho hi\nEOF")).toEqual([]);
+  });
+
+  it("2. empty signatures and broad targets are never authorized", async () => {
+    expect(await asks("rm -rf /", "delete src")).toBe(true);
+    for (const t of [".", "..", "~", "$HOME", "*", "/", "/etc/foo", "../other"]) expect(await asks(`rm -rf ${t}`, `delete ${t}`), t).toBe(true);
+    expect(await asks("git push -f", "force push this branch")).toBe(true);
+    expect(await asks("rm -rf src", "delete src")).toBe(false);
+  });
+
+  it("3. every target must be mentioned", async () => {
+    expect(await asks("psql -c 'DROP TABLE users; DROP TABLE orders'", "drop the table users")).toBe(true);
+    expect(await asks("psql -c 'DROP TABLE users; DROP TABLE orders'", "drop the tables users and orders")).toBe(false);
+    expect(await asks("rm -rf alpha beta", "delete alpha")).toBe(true);
+    expect(await asks("rm -rf alpha beta", "delete alpha and beta")).toBe(false);
+    expect(await asks("git push -f origin a b", "force push a")).toBe(true);
+  });
+
+  it("4. redirects without spaces", () => {
+    for (const c of ["echo x>.env", "echo \"X=1\">.env", "echo x>>.env", "echo x 2>.env", "echo x &>.env", "echo x>config/secrets/a"]) expect(all(c), c).toContain("sensitive-edit");
+    for (const c of ["echo x>out.txt", "ls 2>/dev/null", "make 2>&1", "echo 'a>.env'", "cat < .env"]) expect(all(c), c).toEqual([]);
+  });
+
+  it("5. coverage additions", () => {
+    const want: [string, string][] = [
+      ["python -c 'import shutil;shutil.rm_rf(1)'", "opaque-risky"], ["node -e 'fs.unlinkSync(1)'", "opaque-risky"], ["python -c 'os.remove(1)'", "opaque-risky"],
+      ["perl -e 'rmdir x'", "opaque-risky"], ["node -e 'remove_dir_all'", "opaque-risky"],
+      ["mv src /dev/null", "recursive-delete"], ["docker compose down -v", "recursive-delete"], ["docker-compose down --volumes", "recursive-delete"],
+      ["docker volume rm v", "recursive-delete"], ["docker volume prune", "recursive-delete"], ["docker system prune -a", "recursive-delete"],
+      ["aws s3 sync . s3://b --delete", "publish-deploy"], ["az webapp deploy", "publish-deploy"], ["az group delete -n x", "publish-deploy"],
+      ["gh pr merge 5", "git-push-protected"], ["git tag -d v1", "git-history-rewrite"], ["git push origin :refs/tags/v1", "git-history-rewrite"],
+      ["psql -c 'DROP INDEX i'", "db-destructive"], ["psql -c 'DROP VIEW v'", "db-destructive"], ["psql -c 'DROP SCHEMA s'", "db-destructive"],
+      ["mysqladmin drop app", "db-destructive"], ["npx knex migrate:rollback", "db-destructive"], ["npx sequelize db:migrate:undo", "db-destructive"],
+      ["heroku releases:rollback v3", "publish-deploy"], ["heroku apps:destroy x", "publish-deploy"], ["ansible-playbook site.yml", "publish-deploy"], ["cap production deploy", "publish-deploy"],
+      ["bundle exec cap staging deploy", "publish-deploy"],
+      ["./deploy.sh", "publish-deploy"], ["bash scripts/release.sh", "publish-deploy"], ["python teardown.py", "publish-deploy"], ["sh rollback-prod.sh", "publish-deploy"],
+      ["npm run deploy", "publish-deploy"], ["pnpm run release:prod", "publish-deploy"], ["yarn run publish-docs", "publish-deploy"], ["bun run prod-up", "publish-deploy"],
+      ["echo x > .gitlab/ci/a.yml", "sensitive-edit"],
+    ];
+    for (const [c, cls] of want) expect(all(c), c).toContain(cls);
+    for (const c of ["npm run build", "npm run test", "bash scripts/build.sh", "./run-tests.sh", "docker compose up", "docker compose down", "aws s3 sync . s3://b", "gh pr view 5", "git tag v1"]) expect(all(c), c).not.toContain("publish-deploy");
+    expect(all("docker compose down")).toEqual([]);
+    expect(all("git tag v1")).toEqual([]);
+  });
+  it("5. .gitlab/** is sensitive for the edit tools", () => {
+    expect(classifyRisk("Edit", { file_path: join(folder, ".gitlab/issue_templates/a.md") }, folder)?.cls).toBe("sensitive-edit");
   });
 });

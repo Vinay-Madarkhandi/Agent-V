@@ -9,7 +9,14 @@
 // see into (eval, $(...), pipes into a shell, ssh/su -c, interpreter one-liners) fail closed to "ask" whenever
 // the raw text also contains a danger token (rm, push, drop, delete, publish, deploy, ...). A user instruction
 // only waives the ask for an action whose class AND signature (tool, target, table, branch) it names, in an
-// imperative, non-negated, non-question sentence of the CURRENT prompt, and only until the next prompt.
+// imperative, non-negated, non-question sentence of the CURRENT prompt, and only until the next prompt. Every
+// target of the call must be named; empty signatures and broad targets (/, ., .., ~, $HOME, globs, absolute
+// paths outside the project) are never authorized.
+//
+// EXPLICITLY OUT OF SCOPE (not detected): variable indirection ($CMD, $(...) without a danger token), shell
+// aliases and functions, arbitrary script contents (only release-like script NAMES are gated), `npm run` script
+// bodies (only script names such as deploy/release/publish/prod* are gated; package.json is never read), and
+// container exec payloads (docker/kubectl exec, ssh remote commands beyond the opaque danger-token check).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite } from "../util/fs.ts";
