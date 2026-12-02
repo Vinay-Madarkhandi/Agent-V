@@ -30,3 +30,20 @@ jobs:
         run: npx vitest run
       - name: Website build
         run: npm --prefix website ci --no-audit --no-fund && npm --prefix website run build
+  # Native folder memory is advertised for Linux too; test it there.
+  native-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.16.0
+      - name: Install (lockfile, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Native memory tests
+        run: npx vitest run test/native-memory.test.ts test/native.test.ts test/native-hooks.test.ts test/native-autonomy.test.ts test/native-workspace.test.ts test/locks.test.ts test/mcp.test.ts test/codex-toml-nopython.test.ts
