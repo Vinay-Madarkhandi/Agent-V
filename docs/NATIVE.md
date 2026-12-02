@@ -2,13 +2,42 @@
 
 The companion runs on Linux and macOS as a stdio MCP server. A client can recall reviewed context, resume session checkpoints, seed project precedent, consolidate outcomes, and propose lessons with evidence in any ordinary directory, including non-coding workspaces with no Git history. The data consists of plain JSON and Markdown files on your machine (`native-memory.json` and `MEMORY.md`). Learning changes the context a client can retrieve in later sessions. It does not train a model.
 
+## Prerequisites
+
+- `git`.
+- Node.js 24+, or npm with network access once. If Node is older than 24 (or missing), the launcher fetches an isolated Node 24.16.0 on first run and caches it. This is silent and takes about 10 seconds. A Node 22 on your PATH is fine.
+- Linux only: util-linux `flock`.
+- `python3` 3.11+ only for Codex. Agent V uses it to validate and merge TOML when a Codex `config.toml` (global, T3 shadow, or project `.codex/config.toml`) already has content. Claude Code and Antigravity setup do not need it. You do not need `npm ci`.
+
+## Step 0: clone
+
+Keep the checkout at a stable path. Every client config stores that path.
+
+```bash
+git clone https://github.com/Vinay-Madarkhandi/Agent-V.git ~/agent-v
+```
+
+Optional, to type `agent-v` instead of the full path:
+
+```bash
+echo 'export PATH="$HOME/agent-v/bin:$PATH"' >> ~/.bashrc   # or ~/.zshrc
+```
+
 ## Plug in once, or launch per folder
 
-Keep the Agent V checkout at a stable path. Use Node.js 24+ or npm, and, on Linux, util-linux `flock`. If Node is older than 24, the launcher obtains an isolated Node 24.16.0 runtime via npm once and caches its path in `${XDG_CACHE_HOME:-~/.cache}/agent-v/node-24.16.0.path` for fast startup. Native mode uses Node built-ins.
+The launcher caches its Node 24 path in `${XDG_CACHE_HOME:-~/.cache}/agent-v/node`. Nothing is installed system-wide.
 
 ### Option A: One-command global setup (work normally with zero extra flags)
 
 Run once to plug `agent_v_native` into your installed clients using dynamic workspace detection (`--folder auto`, which walks upward to the enclosing `.git` root or `.agent-v` while keeping separate git worktrees isolated), optionally placing folder stores in a chosen directory such as your Desktop:
+
+```bash
+~/agent-v/bin/agent-v native setup all
+```
+
+`setup all` configures only the clients it finds on this machine and reports `skipped` for the others. It prints next steps on stderr: the verify command, the first-run Node 24 fetch, and a PATH hint.
+
+To keep memory in one place outside your projects, add `--storage`. Each folder then gets `<storage>/<sha256 of folder>/`:
 
 ```bash
 ~/agent-v/bin/agent-v native --storage ~/Desktop/Agent-V-Memory setup all
@@ -32,6 +61,64 @@ From the project directory, pick one command:
 The checkout also accepts `~/agent-v/install.sh --native codex`. Substitute the absolute checkout path if necessary. Neither entry point starts a daemon or installs Node system-wide. The first proposed entry or checkpoint creates the store.
 
 The CLI launchers keep your environment, account and client permissions. Codex receives two session-scoped `-c` overrides. Claude receives `--mcp-config` and an appended prompt. Normal client flags can follow the client name. Select a different working folder with `native --folder "/path/to/project" codex`.
+
+## Verify
+
+```bash
+~/agent-v/bin/agent-v native status
+claude mcp get agent_v_native
+```
+
+`native status` prints a JSON health report: per client, whether the MCP entry, the instruction block and the Claude hooks are present; the store location; the tail of `hooks.log`; and a live self-test of the hook command. `"ok": true` means all detected clients are wired and the hook works. `claude mcp get agent_v_native` should show the server as connected.
+
+## Uninstall and rollback
+
+```bash
+~/agent-v/bin/agent-v native uninstall all          # or: claude | codex | antigravity
+~/agent-v/bin/agent-v native uninstall claude --workspace
+```
+
+This removes only Agent V's MCP entries, its fenced instruction blocks (`<!-- agent-v:native:start -->` to `<!-- agent-v:native:end -->`) and its Claude hooks. Your other settings and hooks stay. It never deletes memory stores (`.agent-v/` in each project, or the `--storage` directory, and the personal store). Delete those by hand if you want them gone. Run `setup` again at any time to put everything back.
+
+## Troubleshooting
+
+- **First run is slow.** With Node older than 24 the launcher fetches Node 24.16.0 once (about 10 seconds, no output). Later runs are fast.
+- **Node 22 on PATH.** This is fine. The launcher uses its own Node 24 for Agent V and leaves yours alone.
+- **Hooks seem to do nothing.** Run `native status` first. Then read `hooks.log`. Hook errors never block Claude Code; they are logged there.
+  - Default: `<project>/.agent-v/hooks.log`.
+  - With `--storage DIR`: `<DIR>/<sha256 of the project folder>/hooks.log`.
+- **`could not validate TOML with Python 3.11+`.** Install `python3` 3.11 or newer, or merge the printed `[mcp_servers.agent_v_native]` table into the Codex config by hand.
+- **Linux: `flock` not found.** Install util-linux.
+- **Claude Code does not list `agent_v_native`.** Start a new Claude Code session after setup. Check `claude mcp get agent_v_native`.
+
+## Command reference
+
+All commands take the global options `[--folder DIR|auto] [--storage DIR] [--user-memory DIR|--no-user-memory]` before the command name. Run `agent-v native help` for the same list.
+
+| Command | What it does |
+|---|---|
+| `setup [claude\|codex\|antigravity\|all] [--workspace] [--no-instructions] [--no-hooks]` | Plug into detected clients (global by default). Claude also gets memory hooks. |
+| `status` | JSON health report and hook self-test. |
+| `uninstall [claude\|codex\|antigravity\|all] [--workspace]` | Remove Agent V's entries, instruction blocks and Claude hooks. Keeps memory. |
+| `codex` \| `claude [client arguments...]` | Launch the client in this folder with memory attached. |
+| `antigravity` \| `codex-project` | Register workspace MCP configuration. |
+| `config [JSON-FILE]` | Print or merge an MCP server definition. |
+| `seed` \| `dream` \| `review [accept-all\|dream]` | Onboard from project files, consolidate, or bulk review. |
+| `graph [OPTIONS_JSON]` \| `handoff GOAL [OPTIONS_JSON]` | Inspect the knowledge graph or print a handoff brief. |
+| `accept ID` \| `reject ID` | Decide on a candidate memory. |
+
+Advanced and plumbing. You normally never run these; clients and hooks do:
+
+| Command | What it does |
+|---|---|
+| `hook` | Claude Code hook handler (JSON on stdin; fail-safe). |
+| `mcp [--no-auto-dream]` | Serve native memory over stdio. Clients start this. |
+| `context [STATUS] [query] [offset]` | Print recalled memory. |
+| `propose TEXT EVIDENCE [OPTIONS_JSON]` | Add a candidate memory. |
+| `show ID` | Print one entry. |
+| `invalidate ID REASON` | Retire an entry. |
+| `feedback ID useful\|unhelpful\|contradicted EVIDENCE` | Record evidence on an entry. |
+| `checkpoint JSON` \| `session ID` \| `finish JSON` | Save, load and finish a session record. |
 
 ## Shared T3 and project config
 
@@ -160,6 +247,8 @@ Agent V combines with research-backed multi-agent workflows across Claude Code, 
 | **5. Team of specialist reviewers** | Run read-only reviewers (UX, simplicity, edge cases, security) with `handoff_brief({ role: "reviewer" })` so all reviewers share `bindingRules` and `graphSummary` without trusting builder claims. |
 
 ## Storage: folder, Desktop, and personal consistency
+
+**Desktop note.** README and DEPLOYMENT warn against cloning or storing into Desktop, Documents and Downloads. That applies to the managed macOS install, whose launchd services are blocked from those folders. Native hooks and the MCP server run inside Claude Code (or Codex), under your normal user session, not under launchd, so a Desktop `--storage` path works. Keep the checkout itself at a stable path.
 
 Proposals matching the project's known credential patterns are rejected before writing. Native memory validates status filters strictly and refuses malformed stored records.
 

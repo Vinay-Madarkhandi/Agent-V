@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Persistent professional memory, governed engineering orchestration and experimental learning for AI coding agents.</b><br>
-  <a href="https://vinaymadarkhandi.github.io/Agent-V/">Website</a> ·
+  <a href="https://vinay-madarkhandi.github.io/Agent-V/">Website</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="integrations/claude-code/README.md">Claude Code</a> ·
   <a href="docs/DEPLOYMENT.md">Install</a> ·
@@ -12,18 +12,53 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/vinaymadarkhandi/Agent-V/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/vinaymadarkhandi/Agent-V/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Vinay-Madarkhandi/Agent-V/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Vinay-Madarkhandi/Agent-V/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Linux and macOS" src="https://img.shields.io/badge/native-Linux%20%7C%20macOS-informational">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-informational">
 </p>
 
 > Eliminate yourself from the execution loop while keeping yourself in the accountability and decision-making loop.
 
-## Native folder memory on Linux and macOS
+## Quick start (Linux & macOS, 2 minutes)
 
-Agent V gives Claude Code, Codex, and Antigravity a local memory that persists across sessions, with no daemon required. Run `~/agent-v/bin/agent-v native setup all` once, or launch a single folder with `native codex` or `native claude`. In Claude Code, lifecycle hooks recall relevant memories per prompt, capture explicit "remember that" directives, and consolidate each session's outcome, with unused memories fading over time and an experience level computed from recorded outcomes and accepted lessons. See [native setup, memory hooks and behavior](docs/NATIVE.md).
+Native folder memory gives Claude Code, Codex and Antigravity a local memory that persists across sessions. No daemon, no `npm ci`, no build step.
 
-## Managed engineering workflow
+**Prerequisites**
+- `git`.
+- Node.js 24+, **or** npm with network access once. The launcher fetches an isolated Node 24.16.0 on first run (silent, about 10 seconds) and caches it. A Node 22 on your PATH is fine.
+- Linux only: util-linux `flock`.
+- `python3` 3.11+ only if you use Codex and `~/.codex/config.toml` (or a project `.codex/config.toml`) already has content. It is used to merge the TOML safely. Claude Code and Antigravity do not need it.
+
+**Install**
+```bash
+git clone https://github.com/Vinay-Madarkhandi/Agent-V.git ~/agent-v
+~/agent-v/bin/agent-v native setup all
+```
+
+`setup all` configures only the clients it detects and reports `skipped` for the rest. It prints the next steps on stderr.
+
+Optional, to type `agent-v` instead of the full path:
+```bash
+echo 'export PATH="$HOME/agent-v/bin:$PATH"' >> ~/.bashrc   # or ~/.zshrc
+```
+
+**Verify**
+```bash
+~/agent-v/bin/agent-v native status
+```
+
+It prints a JSON health report and `"ok": true` when everything is wired.
+
+**Use it.** Open Claude Code in any project. Memory works automatically.
+
+**Remove it**
+```bash
+~/agent-v/bin/agent-v native uninstall all
+```
+
+This removes only Agent V's MCP entries, instruction blocks and Claude hooks. It never deletes memory stores. Details, troubleshooting and the full command list: [docs/NATIVE.md](docs/NATIVE.md).
+
+## Managed engineering workflow (macOS)
 
 **AI coding agents produce changes quickly, but you still do the engineering management around them:**
 - restating context;
@@ -72,13 +107,15 @@ flowchart LR
 
 **All three share the same tasks, journals, memory and orchestration.**
 
-## Install
+## Managed install (macOS only)
 
-**Managed installation:** macOS (validated on Apple Silicon, macOS 26). Choose T3 during interactive setup or pass `--t3` for a dedicated managed T3 service. For native folder memory, use the command above.
+On Linux? Use the [Quick start](#quick-start-linux--macos-2-minutes) above.
+
+This installs the full supervised workflow: services, sandboxed workers and T3 Code. Validated on Apple Silicon, macOS 26. Choose T3 during interactive setup or pass `--t3` for a dedicated managed T3 service. For memory only, use the Quick start.
 
 **Command:**
 ```bash
-cd ~ && git clone https://github.com/vinaymadarkhandi/Agent-V.git agent-v && cd agent-v && ./install.sh
+cd ~ && git clone https://github.com/Vinay-Madarkhandi/Agent-V.git agent-v && cd agent-v && ./install.sh
 ```
 
 **Location.** Clone into your **home folder**, as above, **not** into Desktop, Documents, Downloads or iCloud Drive. macOS privacy protection stops background services from reading those folders, and the installer refuses them.
@@ -122,7 +159,7 @@ In Claude Code, `/mcp` lists **agent-v · connected**. Describe the work in your
 
 | Services | |
 |---|---|
-| `agent-v status` · `agent-v doctor` · `agent-v logs t3 -f` | health, checks (including the 32-probe sandbox self-test), logs |
+| `agent-v status` · `agent-v doctor` · `agent-v logs t3 -f` | health, checks (including the sandbox self-test), logs |
 | `agent-v restart` · `agent-v stop` | graceful; journaled work never resumes on its own |
 | `agent-v autostart enable` / `disable` | start the services at login (infrastructure only: no task ever starts on its own) |
 | `agent-v uninstall` | remove services and autostart; **your data is kept** |
@@ -224,7 +261,7 @@ agent-v claude
 **Current limitations:**
 - **Every engineering request follows the full managed workflow** (questions, plan approval, isolated execution, verification, review, your acceptance), including small changes. There is **no adaptive lightweight path** yet.
 - **Whole-project orchestration** supports Java/Maven projects, sequential nodes, and integration only into a new repository it creates.
-- **Workers use Claude Code;** their authentication caveat is described under [Install](#install).
+- **Workers use Claude Code;** their authentication caveat is described under [Managed install](#managed-install-macos-only).
 - **Agent V makes no productivity or superiority claims.** Its effectiveness on real engineering work has not yet been measured.
 
 ## Documentation

@@ -1,5 +1,17 @@
 # Claude Code integration
 
+Two different things share the name Agent V. Pick the one you want.
+
+| | `agent-v native setup claude` | `agent-v claude` |
+|---|---|---|
+| What it is | A memory plug-in for your normal Claude Code | A managed, supervised session |
+| Scope | Global: writes MCP entry, instructions and hooks into your Claude settings | This session only; nothing global is installed |
+| Platform | Linux and macOS | macOS (needs the managed install) |
+| Tools | 13 `agent_v_native` tools (memory, sessions, review) | 8 `agent_v_*` tools (submit, follow, decide, memory) |
+| Docs | [docs/NATIVE.md](../../docs/NATIVE.md) | This page |
+
+The eight `agent_v_*` tools are a different MCP server from the 13 `agent_v_native` tools. They do not share a store or tool names. This page documents `agent-v claude`.
+
 Use Agent V from the **real, unmodified Claude Code CLI**:
 
 ```bash

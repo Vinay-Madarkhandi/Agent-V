@@ -54,7 +54,7 @@ flowchart LR
 ## Install
 
 ```bash
-cd ~ && git clone https://github.com/vinaymadarkhandi/Agent-V.git agent-v && cd agent-v && ./install.sh
+cd ~ && git clone https://github.com/Vinay-Madarkhandi/Agent-V.git agent-v && cd agent-v && ./install.sh
 ```
 
 **Location matters.** macOS privacy protection (TCC) stops launchd background services from reading `~/Desktop`, `~/Documents`, `~/Downloads` and iCloud Drive. The services load Agent V's code from the checkout, so the checkout must be elsewhere, for example `~/agent-v`. The installer refuses a protected location and tells you how to move it. Granting Full Disk Access to `bash` or `node` would also work, but it weakens macOS security system-wide and is not recommended.
@@ -89,7 +89,7 @@ agent-v start            # start the services, wait until ready, print the URL; 
 agent-v open             # open T3 Code (the first time in a browser: a one-time pairing link, valid 5 minutes)
 agent-v status           # services, ports, autostart, URL
 agent-v logs [service] [-f]    # agent-server, t3, api
-agent-v doctor           # runtime checks + engine checks (32-probe sandbox self-test, adapter, credential reference)
+agent-v doctor           # runtime checks + engine checks (sandbox self-test, adapter, credential reference)
 agent-v restart          # stop, then start (e.g. after changing settings)
 agent-v stop             # graceful: SIGTERM, then SIGKILL after 15 s
 agent-v autostart enable|disable|status
