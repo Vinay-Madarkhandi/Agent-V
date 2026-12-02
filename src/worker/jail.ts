@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync, spawn } from "node:child_process";
 import { atomicWrite, ensureDir, writeJson } from "../util/fs.ts";
 import { exec, sleep } from "../util/misc.ts";
-import { defaultHome, paths, supervisorHome } from "../config.ts";
+import { defaultHome, legacyDefaultHome, paths, supervisorHome } from "../config.ts";
 import { realOrSelf, standardReadDenials, toolchainReadable, type SandboxProvider, type SandboxSpec } from "../sandbox/sandbox.ts";
 import { EgressProxy } from "../sandbox/egress-proxy.ts";
 import { assertNotHeldOut } from "../security/held-out.ts";
@@ -92,7 +92,11 @@ function claudeRulesFor(o: PrepareOptions, d: ReturnType<typeof workerDirs>, rep
   const home = realOrSelf(supervisorHome());
   const dotOpenhands = join(userHome, ".openhands");
   const rel = relative(dotOpenhands, home);
-  const legacyHomes = rel === "" ? [] : !rel.startsWith("..") && !isAbsolute(rel) ? entriesExcept(dotOpenhands, rel.split(sep)[0]) : [dotOpenhands];
+  const enumerated = rel === "" ? [] : !rel.startsWith("..") && !isAbsolute(rel) ? entriesExcept(dotOpenhands, rel.split(sep)[0]) : [dotOpenhands];
+  // The default legacy home (~/.openhands/supervisor) is denied whether or not it exists yet (it may be created later).
+  const legacyDefault = realOrSelf(legacyDefaultHome());
+  const legacyHomes = home === legacyDefault || home.startsWith(legacyDefault + sep) || enumerated.includes(legacyDefault) || enumerated.includes(dotOpenhands)
+    ? enumerated : [...enumerated, legacyDefault];
   // The default Agent V home (~/.agent-v) is another installation's state unless it is this home.
   const agentV = realOrSelf(defaultHome());
   const otherHomes = home === agentV || home.startsWith(agentV + sep) ? legacyHomes : [...legacyHomes, agentV];
