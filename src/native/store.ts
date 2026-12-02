@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite, readJson, writeJson } from "../util/fs.ts";
 import { withFileLock } from "../util/lock.ts";
@@ -92,6 +92,18 @@ export function renderMarkdown(data: Document, scope: Scope): string {
   return lines.join("\n");
 }
 
+export const STORE_GITIGNORE = "# Agent V local memory; never committed\n*\n";
+
+/** Make a store directory ignore itself in git. Created only if missing; a user-edited file is never overwritten. */
+export function ensureStoreIgnore(dir: string): void {
+  try {
+    const file = join(dir, ".gitignore");
+    if (existsSync(file)) return;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(file, STORE_GITIGNORE, { flag: "wx", mode: 0o600 });
+  } catch { /* best effort: memory must work even if this fails */ }
+}
+
 export class NativeStore {
   readonly directory: string;
   readonly identity: string;
@@ -157,6 +169,7 @@ export class NativeStore {
     }
   }
   update<T>(fn: (data: Document) => T): T {
+    ensureStoreIgnore(this.directory);
     return withFileLock(join(this.directory, "native-memory.lock"), "update native memory", () => {
       this.cached = undefined;
       const data = this.readUncached(), result = fn(data);
