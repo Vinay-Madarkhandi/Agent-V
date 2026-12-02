@@ -3,25 +3,29 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSy
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { findSecret } from "../util/misc.ts";
+import { ensureStoreIgnore } from "./store.ts";
 
-/** Nearest enclosing project folder (a .git or .agent-v directory), never the home directory or filesystem root. */
+/**
+ * Memory folder for startDir, walking upward and never accepting the home directory or "/":
+ * (a) nearest ancestor that already holds .agent-v/native-memory.json, (b) nearest with .git (file or dir), (c) startDir.
+ */
 export function resolveProjectFolder(startDir: string): string {
   let cur: string;
   try { cur = realpathSync(startDir); } catch { cur = resolve(startDir); }
   const home = (() => {
     try { return realpathSync(homedir()); } catch { return resolve(homedir()); }
   })();
+  let git: string | undefined;
   let dir = cur;
   for (;;) {
-    if (dir !== home && dir !== "/" && (existsSync(join(dir, ".git")) || existsSync(join(dir, ".agent-v")))) {
-      return dir;
-    }
     if (dir === home || dir === "/") break;
+    if (existsSync(join(dir, ".agent-v", "native-memory.json"))) return dir;
+    if (!git && existsSync(join(dir, ".git"))) git = dir;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  return cur;
+  return git ?? cur;
 }
 
 /** The memory directory, computed exactly like FolderMemory (without opening anything). */
@@ -58,6 +62,7 @@ export const isEnded = (storeDir: string, sessionId: unknown) => existsSync(ende
 export function markEnded(storeDir: string, sessionId: unknown): void {
   const path = endedPath(storeDir, sessionId);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  ensureStoreIgnore(storeDir);
   writeFileSync(path, String(Date.now()), { mode: 0o600 });
 }
 export const clearEnded = (storeDir: string, sessionId: unknown) => rmSync(endedPath(storeDir, sessionId), { force: true });
@@ -78,6 +83,7 @@ export function relPath(folder: string, file: unknown): string {
 export function appendWorking(storeDir: string, sessionId: unknown, record: Omit<WorkingRecord, "t"> & { t?: number }): void {
   const path = workingPath(storeDir, sessionId);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  ensureStoreIgnore(storeDir);
   appendFileSync(path, JSON.stringify({ t: Date.now(), ...record }) + "\n", { mode: 0o600 });
 }
 
