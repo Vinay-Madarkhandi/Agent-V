@@ -77,7 +77,7 @@ pixel size.
 
 ## Vercel deployment from the existing private repository
 
-Import `vinaymadarkhandi/Agent-V`; do not create a new repository. Select only this repository when authorizing
+Import `Vinay-Madarkhandi/Agent-V`; do not create a new repository. Select only this repository when authorizing
 Vercel's GitHub integration. The public website is separate from public source distribution.
 
 | Setting | Value |

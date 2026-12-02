@@ -25,7 +25,7 @@ function inspect(dir, prefix = "") {
 inspect(dist);
 const html = readFileSync(join(dist, "index.html"), "utf8");
 assert(!/github\.com\/vinaymadarkhandi\/Agent-V|vinaymadarkhandi\.github\.io/.test(html), "Private install or obsolete Pages link");
-assert(html.includes("Source-code release upcoming"));
+assert(html.includes("Open source (MIT)"));
 assert(!html.includes("<!-- @include"), "Unexpanded documentation partial");
 const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
 for (const [, ref] of html.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
