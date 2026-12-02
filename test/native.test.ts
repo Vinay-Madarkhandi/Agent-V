@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderMemory } from "../src/native/memory.ts";
@@ -118,6 +118,7 @@ describe("native companion", () => {
     mkdirSync(t3Provider, { recursive: true });
     mkdirSync(t3CodexShadow, { recursive: true });
     mkdirSync(join(root, ".gemini"), { recursive: true });
+    mkdirSync(join(root, ".claude"), { recursive: true });
     writeFileSync(join(root, ".gemini", "GEMINI.md"), "# Existing user rule\nKeep answers brief.\n");
 
     const setupOut = JSON.parse(native("--storage", storage, "setup", "all"));
@@ -159,6 +160,120 @@ describe("native companion", () => {
     expect(seeded.seeded.length).toBeGreaterThanOrEqual(2);
     const review = JSON.parse(native("review", "accept-all"));
     expect(review.acceptedCount).toBeGreaterThanOrEqual(2);
+  });
+
+  describe("install lifecycle", () => {
+    // PATH without any real codex/claude so detection depends only on the temp HOME.
+    const bare = () => {
+      const bin = join(root, "bin");
+      mkdirSync(bin, { recursive: true });
+      symlinkSync(join(NODE24_DIR, "node"), join(bin, "node"));
+      return { ...env, PATH: bin + ":/usr/bin:/bin" };
+    };
+    const exec = (e: NodeJS.ProcessEnv, ...args: string[]) => {
+      const r = spawnSync(cli, ["native", ...args], { cwd: folder, env: e, encoding: "utf8", timeout: 60000 });
+      expect(r.status, r.stderr).toBe(0);
+      return r;
+    };
+    const mcpFile = () => join(root, ".claude", ".claude.json");
+    const settings = () => join(root, ".claude", "settings.json");
+
+    it("setup all configures only clients that are present and reports the rest as skipped", () => {
+      rmSync(join(root, ".codex"), { recursive: true });
+      mkdirSync(join(root, ".claude"));
+      const e = bare();
+      const r = exec(e, "setup", "all");
+      const out = JSON.parse(r.stdout);
+      expect(Object.keys(out.configured)).toEqual(["claude"]);
+      expect(out.skipped).toEqual({ codex: "not installed", antigravity: "not installed" });
+      expect(r.stderr).toContain("native status");
+      expect(r.stderr).toContain("export PATH=");
+    });
+
+    it("falls back to claude when nothing is detected", () => {
+      rmSync(join(root, ".codex"), { recursive: true });
+      const out = JSON.parse(exec(bare(), "setup", "all").stdout);
+      expect(Object.keys(out.configured)).toEqual(["claude"]);
+      expect(out.note).toMatch(/claude/);
+    });
+
+    it("round-trips setup and uninstall without disturbing foreign config", () => {
+      const e = bare();
+      mkdirSync(join(root, ".claude"));
+      mkdirSync(join(root, ".gemini"));
+      const foreign = { type: "command", command: "other-tool notify" };
+      const settingsText = JSON.stringify({ theme: "dark", hooks: { Stop: [{ hooks: [foreign] }] } }, null, 2) + "\n";
+      const mcpText = JSON.stringify({ numStartups: 3, mcpServers: { other: { command: "other", args: ["x"] } } }, null, 2) + "\n";
+      const mdText = "# My rules\nBe brief.\n";
+      writeFileSync(settings(), settingsText);
+      writeFileSync(mcpFile(), mcpText);
+      writeFileSync(join(root, ".claude", "CLAUDE.md"), mdText);
+      writeFileSync(join(root, ".gemini", "GEMINI.md"), mdText);
+      const toml = '# mine\n[mcp_servers.other]\ncommand = "other"\n\n[projects."/x"]\ntrust_level = "trusted"\n';
+      writeFileSync(join(root, ".codex", "config.toml"), toml);
+      writeFileSync(join(root, ".codex", "AGENTS.md"), mdText);
+
+      exec(e, "setup", "all");
+      expect(readFileSync(join(root, ".codex", "config.toml"), "utf8")).toContain("agent_v_native");
+      const first = JSON.parse(exec(e, "uninstall").stdout);
+      expect(first.removed.claude.hooks).toEqual([settings()]);
+      expect(first.memoryStores.note).toMatch(/NOT deleted/);
+
+      expect(JSON.parse(readFileSync(settings(), "utf8"))).toEqual(JSON.parse(settingsText));
+      expect(JSON.parse(readFileSync(mcpFile(), "utf8"))).toEqual(JSON.parse(mcpText));
+      expect(readFileSync(join(root, ".claude", "CLAUDE.md"), "utf8")).toBe(mdText);
+      expect(readFileSync(join(root, ".gemini", "GEMINI.md"), "utf8")).toBe(mdText);
+      expect(readFileSync(join(root, ".codex", "config.toml"), "utf8")).toBe(toml);
+      expect(readFileSync(join(root, ".codex", "AGENTS.md"), "utf8")).toBe(mdText);
+      expect(existsSync(join(root, ".gemini", "config", "mcp_config.json"))).toBe(false);
+
+      const second = JSON.parse(exec(e, "uninstall").stdout);
+      expect(second.removed.claude).toEqual({ mcp: [], instructions: [], hooks: [], shadowLinks: [] });
+      expect(readFileSync(join(root, ".codex", "config.toml"), "utf8")).toBe(toml);
+    });
+
+    it("uninstall on a clean HOME is a no-op and keeps memory stores", () => {
+      const e = bare();
+      const memory = new FolderMemory(folder);
+      memory.propose("Keep this", "test");
+      const out = JSON.parse(exec(e, "uninstall", "all").stdout);
+      expect(Object.values<any>(out.removed).every(v => Object.values<string[]>(v).every(a => a.length === 0))).toBe(true);
+      expect(existsSync(join(folder, ".agent-v"))).toBe(true);
+      expect(out.memoryStores.folder).toContain(join(folder, ".agent-v"));
+    });
+
+    it("removes only our T3 shadow symlinks and Codex sub-tables", () => {
+      const e = bare();
+      const shadow = join(root, ".t3", "userdata", "providers", "codex", "c1", "shadow");
+      mkdirSync(shadow, { recursive: true });
+      writeFileSync(join(shadow, "keep.txt"), "x");
+      exec(e, "setup", "codex");
+      expect(lstatSync(join(shadow, "config.toml")).isSymbolicLink()).toBe(true);
+      const cfg = join(root, ".codex", "config.toml");
+      writeFileSync(cfg, readFileSync(cfg, "utf8") + '\n[mcp_servers.agent_v_native.env]\nA = "1"\n\n[other]\nz = 1\n');
+      const out = JSON.parse(exec(e, "uninstall", "codex").stdout);
+      expect(out.removed.codex.shadowLinks).toEqual([join(shadow, "config.toml"), join(shadow, "AGENTS.md")]);
+      expect(existsSync(join(shadow, "config.toml"))).toBe(false);
+      expect(readFileSync(join(shadow, "keep.txt"), "utf8")).toBe("x");
+      expect(readFileSync(cfg, "utf8")).toBe("[other]\nz = 1\n");
+    });
+
+    it("status is ok after setup and not ok after uninstall", () => {
+      const e = bare();
+      mkdirSync(join(root, ".claude"));
+      expect(JSON.parse(exec(e, "status").stdout).ok).toBe(false);
+      exec(e, "setup", "claude");
+      const ok = JSON.parse(exec(e, "status").stdout);
+      expect(ok.ok).toBe(true);
+      expect(ok.clients.claude.user.hooks.events).toHaveLength(7);
+      expect(ok.clients.claude.user.mcp).toEqual({ path: mcpFile(), registered: true });
+      expect(ok.launcher.node).toMatch(/^v24/);
+      expect(ok.selfTest.ok).toBe(true);
+      expect(ok.folder.storeExists).toBe(false);
+      expect(existsSync(join(folder, ".agent-v"))).toBe(false);
+      exec(e, "uninstall", "claude");
+      expect(JSON.parse(exec(e, "status").stdout).ok).toBe(false);
+    });
   });
 
   it("exposes memory_graph, handoff_brief, and memory_review over MCP and CLI", () => {
