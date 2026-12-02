@@ -16,6 +16,8 @@ export interface ExperienceProfile {
   mistakesLearned: number;
   patterns: number;
   topAreas: string[];
+  /** Per-area completed-session stats, from sessions' handoff.touchedFiles. */
+  areas: { [area: string]: { sessions: number; success: number; failure: number } };
   pitfalls: { id: string; text: string }[];
   stance: string;
   career?: Career;
@@ -54,6 +56,16 @@ export function computeExperience(folderDoc: Document, userDoc: Document | undef
   const bump = (f: string) => { const a = areaOf(f); if (a) areaCount.set(a, (areaCount.get(a) ?? 0) + 1); };
   for (const e of accepted) (e.files ?? []).forEach(bump);
   for (const s of folderDoc.sessions) (s.handoff?.touchedFiles ?? []).forEach(bump);
+  const areas: ExperienceProfile["areas"] = {};
+  for (const s of done) {
+    const seen = new Set((s.handoff?.touchedFiles ?? []).map(areaOf).filter((a): a is string => !!a));
+    for (const a of seen) {
+      const st = areas[a] ??= { sessions: 0, success: 0, failure: 0 };
+      st.sessions++;
+      if (s.outcome === "success") st.success++;
+      if (s.outcome === "failure") st.failure++;
+    }
+  }
   const topAreas = [...areaCount].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([a]) => a);
 
   let idx = 0;
@@ -74,7 +86,7 @@ export function computeExperience(folderDoc: Document, userDoc: Document | undef
     sessions: { total: done.length, success, partial, failure },
     successRate: done.length ? Number((success / done.length).toFixed(2)) : 0,
     provenProcedures: procedural, knowledge: semantic, mistakesLearned: corrections, patterns,
-    topAreas: topAreas.slice(0, 5), pitfalls, stance: stanceFor(level),
+    topAreas: topAreas.slice(0, 5), areas, pitfalls, stance: stanceFor(level),
     ...(career ? { career } : {}),
   };
 }
