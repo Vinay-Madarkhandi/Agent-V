@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dropPending, formatAutonomy, postOutcome, preToolUse, readLedger, refreshTiers, resolveDenied } from "./autonomy.ts";
 import { formatExperience } from "./experience.ts";
-import { formatWorkspace, loadWorkspace } from "./projects.ts";
+import { formatWorkspace, loadWorkspace, projectOf } from "./projects.ts";
 import { withFileLock } from "../util/lock.ts";
 import type { FolderMemory } from "./memory.ts";
 import {
@@ -220,6 +220,29 @@ function postToolUse(storeDir: string, folder: string, sid: string, input: Input
   }
 }
 
+/**
+ * Projects a session touched inside a multi-repo folder: from edited files and cheap `cd <dir>` targets in Bash
+ * commands. Never throws; empty when workspace detection fails. The root project counts only when nothing nested matched.
+ */
+const projectTags = (names: string[]) => names.slice(0, 4).map(n => `project:${clip(n, 40)}`);
+
+function sessionProjects(folder: string, storeDir: string, records: WorkingRecord[]) {
+  try {
+    const projects = loadWorkspace(folder, storeDir);
+    const of = (paths: string[]) => [...new Set(paths.map(p => projectOf(projects, p)?.name).filter((n): n is string => !!n))];
+    const cds: string[] = [];
+    for (const r of records) {
+      if (r.type !== "bash" || !r.cmd) continue;
+      for (const m of r.cmd.matchAll(/(?:^|[;&|]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)) {
+        const target = m[1] ?? m[2] ?? m[3];
+        if (target && !target.startsWith("-") && !/[$`~]/.test(target)) cds.push(relPath(folder, resolve(folder, target)));
+      }
+    }
+    const names = of([...records.filter(r => r.type === "edit" && r.path).map(r => r.path!), ...cds]);
+    return { names, of };
+  } catch { return { names: [] as string[], of: (_: string[]) => [] as string[] }; }
+}
+
 function lastNative(records: WorkingRecord[]) {
   for (let i = records.length - 1; i >= 0; i--) if (records[i].type === "native" && records[i].sessionId) return records[i];
   return undefined;
@@ -227,7 +250,7 @@ function lastNative(records: WorkingRecord[]) {
 
 /** Checkpoint the session's working memory into a native session; returns the session id/revision. */
 function checkpointNow(memory: FolderMemory, storeDir: string, sid: string, force: boolean, records = readWorking(storeDir, sid)): { sessionId: string; revision: number } | undefined {
-  const s = summarize(records);
+  const s = summarize(records, sessionProjects(memory.folder, storeDir, records).names);
   const found = lastNative(records);
   const last = found && { ...found, sessionId: found.sessionId!, revision: found.revision ?? 0 };
   const prior = last && { sessionId: last.sessionId, revision: last.revision };
@@ -277,7 +300,8 @@ function endSessionLocked(memory: FolderMemory, storeDir: string, sid: string): 
   if (isEnded(storeDir, sid)) return false;
   const records = readWorking(storeDir, sid);
   try {
-    const s = summarize(records);
+    const proj = sessionProjects(memory.folder, storeDir, records);
+    const s = summarize(records, proj.names);
     if (!s.prompts && !s.editedFiles.length && !s.bashCount) return false;
     const cp = checkpointNow(memory, storeDir, sid, true, records);
     if (!cp) return false;
@@ -297,7 +321,7 @@ function endSessionLocked(memory: FolderMemory, storeDir: string, sid: string): 
         memory.propose(
           `When \`${r.failed}\` failed with "${r.err || "an error"}", it was resolved by \`${r.fixed}\`${r.files.length ? ` after editing ${r.files.join(", ")}` : ""}`,
           "auto-captured from Claude Code hooks (command failed, later succeeded in the same session)",
-          { kind: "episodic", category: "episode", tags: ["auto-captured", "recovery"], ...(r.files.length ? { files: r.files } : {}), sessionId },
+          { kind: "episodic", category: "episode", tags: ["auto-captured", "recovery", ...projectTags(proj.of(r.files).length ? proj.of(r.files) : proj.names.length === 1 ? proj.names : [])], ...(r.files.length ? { files: r.files } : {}), sessionId },
         );
       } catch (error) { log(storeDir, "SessionEnd", error); }
     }
@@ -305,7 +329,7 @@ function endSessionLocked(memory: FolderMemory, storeDir: string, sid: string): 
       try {
         memory.propose(`The user may have corrected the agent: "${signal}"`,
           "auto-captured from Claude Code hooks (prompt looked like a correction; unverified)",
-          { kind: "episodic", category: "episode", tags: ["auto-captured", "user-correction"], sessionId });
+          { kind: "episodic", category: "episode", tags: ["auto-captured", "user-correction", ...projectTags(proj.names)], sessionId });
       } catch (error) { log(storeDir, "SessionEnd", error); }
     }
   } catch (error) {

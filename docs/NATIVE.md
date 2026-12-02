@@ -186,6 +186,8 @@ Workspace: 2 projects — api (node, git: example.com/acme/api) at api/, web (no
 
 When the folder is itself a git repository with no nested projects, the line names only that root. Otherwise no line is added.
 
+**Attribution.** At `Stop`, `PreCompact` and `SessionEnd`, Agent V works out which projects a session touched, from the files it edited and from `cd <dir>` targets in its Bash commands. The session summary gets a `Projects: api, web` line, so asking about `api` recalls its sessions, and recovery and correction lessons are tagged `project:<name>`. The root project counts only when no nested project matched, and if detection fails the line is simply left out.
+
 ## Human-gated actions
 
 Some actions can cause business harm: rewriting history, pushing to a protected branch, deleting data, publishing or deploying, and changing secrets or CI. Agent V's `PreToolUse` hook stops each of these and asks you to confirm before it runs. This applies at every experience level and every autonomy tier. No setting turns it off.

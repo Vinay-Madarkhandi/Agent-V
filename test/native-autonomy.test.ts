@@ -375,3 +375,29 @@ describe("re-verification regressions", () => {
     expect(classifyRisk("Edit", { file_path: join(folder, ".gitlab/issue_templates/a.md") }, folder)?.cls).toBe("sensitive-edit");
   });
 });
+
+describe("project attribution", () => {
+  it("tags sessions and lessons with the project and recalls the episode by project name", async () => {
+    const parent = join(root, "multi");
+    for (const r of ["repoA", "repoB"]) {
+      mkdirSync(join(parent, r, ".git"), { recursive: true });
+      mkdirSync(join(parent, r, "src"), { recursive: true });
+      writeFileSync(join(parent, r, "package.json"), JSON.stringify({ name: r }));
+    }
+    mkdirSync(join(parent, ".agent-v"), { recursive: true });
+    const go = (input: object) => runHook(JSON.stringify({ session_id: "m1", cwd: parent, ...input }), { folder: parent, noUserMemory: true });
+    await go({ hook_event_name: "UserPromptSubmit", prompt: "fix the failing tests in the service" });
+    await go({ hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: "cd repoA && npm test" }, error: "Exit code 1\nFAIL x" });
+    await go({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: join(parent, "repoA/src/x.ts") } });
+    await go({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "cd repoA && npm test" }, tool_response: { stdout: "ok", stderr: "", interrupted: false } });
+    await go({ hook_event_name: "SessionEnd" });
+    const db = JSON.parse(readFileSync(join(parent, ".agent-v", "native-memory.json"), "utf8"));
+    const episode = db.sessions.find((s: { summary: string }) => s.summary.includes("Projects: repoA"));
+    expect(episode, JSON.stringify(db.sessions.map((s: { summary: string }) => s.summary))).toBeTruthy();
+    expect(episode.summary).not.toContain("repoB");
+    const recovery = db.entries.find((e: { tags: string[] }) => e.tags.includes("recovery"));
+    expect(recovery.tags).toContain("project:repoa"); // tags are normalized to lower case
+    const out = await go({ hook_event_name: "UserPromptSubmit", session_id: "m2", prompt: "what did we do in repoA recently" });
+    expect(out ?? "").toMatch(/repoA/);
+  });
+});

@@ -142,7 +142,7 @@ export interface WorkingSummary {
 }
 
 /** Pure digest of one session's working memory. */
-export function summarize(records: WorkingRecord[]): WorkingSummary {
+export function summarize(records: WorkingRecord[], projects: string[] = []): WorkingSummary {
   const prompts = records.filter(r => r.type === "prompt");
   const bashes = records.filter(r => r.type === "bash");
   const editedFiles = [...new Set(records.filter(r => r.type === "edit" && r.path).map(r => r.path!))];
@@ -179,6 +179,7 @@ export function summarize(records: WorkingRecord[]): WorkingSummary {
   if (bashes.length) parts.push(`Ran ${bashes.length} command${bashes.length === 1 ? "" : "s"} (${failedCount} failed).`);
   if (verification) parts.push(`Last verification \`${verification.cmd}\` ${verification.ok ? "passed" : "failed"}${verification.editedAfter ? "; files edited afterwards" : ""}.`);
   if (signals.length) parts.push(`${signals.length} possible user correction${signals.length === 1 ? "" : "s"} noted.`);
+  if (projects.length) parts.push(`Projects: ${projects.slice(0, 6).join(", ")}.`);
   return {
     prompts: prompts.length, firstPrompt: prompts[0]?.text ?? "", activity: records.filter(isActivity).length,
     editedFiles, bashCount: bashes.length, failedCount, signals, verification, recoveries, text: parts.join(" "),
