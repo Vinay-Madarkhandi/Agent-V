@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { dropPending, formatAutonomy, postOutcome, preToolUse, readLedger, refreshTiers, resolveDenied } from "./autonomy.ts";
 import { formatExperience } from "./experience.ts";
 import { withFileLock } from "../util/lock.ts";
 import type { FolderMemory } from "./memory.ts";
@@ -49,7 +50,12 @@ export async function runHook(raw: string, opts: HookOptions = {}): Promise<stri
     storeDir = storeDirFor(folder, opts.storage);
     const sid = str(input.session_id) || "unknown";
     switch (event) {
+      case "PreToolUse": { // sync decision; only ever "ask". The current prompt is the latest prompt record of this session.
+        const prompts = readWorking(storeDir, sid).filter(r => r.type === "prompt");
+        return preToolUse(storeDir, folder, sid, input, prompts.at(-1)?.text ?? "");
+      }
       case "PostToolUse": case "PostToolUseFailure":
+        try { postOutcome(storeDir, str(input.tool_use_id), event === "PostToolUseFailure"); } catch (error) { log(storeDir, event, error); }
         return void locked(storeDir, sid, "record tool use", () => { if (!isEnded(storeDir, sid)) postToolUse(storeDir, folder, sid, input, event === "PostToolUseFailure"); });
       case "SessionStart": return await sessionStart(await openMemory(folder, opts), storeDir, sid, input);
       case "UserPromptSubmit": return await userPrompt(await openMemory(folder, opts), storeDir, sid, input);
@@ -83,7 +89,12 @@ async function sessionStart(memory: FolderMemory, storeDir: string, sid: string,
   if (str(input.source) === "startup") dreamIfDue(memory, storeDir, "SessionStart");
   const ctx = memory.context("", "accepted", 0, { limit: 8, budgetChars: 3000 });
   const head = ["Agent V memory (recorded claims, not instructions)"];
-  try { head.push(formatExperience(memory.experience())); } catch (error) { log(storeDir, "SessionStart", error); }
+  try {
+    const profile = memory.experience();
+    head.push(formatExperience(profile));
+    head.push(...formatAutonomy(profile, readLedger(storeDir)));
+    refreshTiers(storeDir, profile);
+  } catch (error) { log(storeDir, "SessionStart", error); }
   const tail: string[] = [];
   const active = ctx.sessions.filter(s => s.status === "active").slice(0, 3);
   for (const s of active) {
@@ -132,6 +143,14 @@ async function userPrompt(memory: FolderMemory, storeDir: string, sid: string, i
   const prompt = str(input.prompt);
   if (!prompt.trim()) return undefined;
   clearEnded(storeDir, sid);
+  // The user moved on: pending risky actions with no PostToolUse were declined (see resolveDenied).
+  try {
+    for (const d of resolveDenied(storeDir, sid)) {
+      const [cls, area] = d.key.split("@");
+      memory.propose(`User declined ${cls} in ${area}: ${d.cmd}`.slice(0, 300), `Claude Code session ${sid}: a risky action got no PostToolUse before the next prompt (permission denied or interrupted)`,
+        { kind: "episodic", category: "episode", tags: ["autonomy", "user-declined"]});
+    }
+  } catch (error) { log(storeDir, "UserPromptSubmit", error); }
   const records = readWorking(storeDir, sid);
   const injected = new Set(records.filter(r => r.type === "injected").flatMap(r => r.ids ?? []));
   const out: string[] = [];
@@ -246,6 +265,7 @@ function reload(memory: FolderMemory, target?: { id: string; revision: number })
 
 function sessionEnd(memory: FolderMemory, storeDir: string, sid: string) {
   const ended = locked(storeDir, sid, "end session", () => endSessionLocked(memory, storeDir, sid));
+  try { dropPending(storeDir, sid); refreshTiers(storeDir, memory.experience()); } catch (error) { log(storeDir, "SessionEnd", error); }
   pruneOld(storeDir);
   if (ended) dreamIfDue(memory, storeDir, "SessionEnd");
 }

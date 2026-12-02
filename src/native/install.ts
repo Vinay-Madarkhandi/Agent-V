@@ -14,6 +14,7 @@ export const CLIENTS: Client[] = ["claude", "codex", "antigravity"];
 export const HOOK_EVENTS: { event: string; matcher?: string; timeout: number; async?: boolean }[] = [
   { event: "SessionStart", timeout: 15 },
   { event: "UserPromptSubmit", timeout: 10 },
+  { event: "PreToolUse", matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit", timeout: 5 },
   { event: "PostToolUse", matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit", timeout: 10, async: true },
   { event: "PostToolUseFailure", matcher: "Bash", timeout: 10, async: true },
   { event: "Stop", timeout: 15, async: true },
