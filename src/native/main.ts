@@ -19,9 +19,28 @@ import { spawnSync } from "node:child_process";
 import { storeDirFor } from "./working.ts";
 import { readStdin, runHook } from "./hooks.ts";
 import { resolveProjectFolder } from "./working.ts";
-import { CLASSES, GATED, effective, readLedger, refreshTiers, updateLedger } from "./autonomy.ts";
+import { CLASSES, GATED, GRANTABLE, activeGrants, effective, readLedger, refreshTiers, updateLedger, type Grant } from "./autonomy.ts";
+import { CI_AREAS, parseSpec } from "./risk.ts";
 import { memoryTools, startupGuidance } from "./tools.ts";
 import type { ProposalOptions } from "./model.ts";
+
+const sameGrant = (a: Grant, b: Grant) => a.cls === b.cls && (a.area ?? "") === (b.area ?? "") && (a.target ?? "") === (b.target ?? "");
+/** `allow` arguments: the spec, --for DURATION (7d, 24h, 90m, forever; default 30d) and --note TEXT. */
+function grantArgs(a: string[]): { spec?: string; ms: number; forever: boolean; note?: string } {
+  let spec: string | undefined, note: string | undefined, dur = "30d";
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === "--for") dur = a[++i] ?? "";
+    else if (a[i] === "--note") note = a[++i];
+    else if (a[i].startsWith("--for=")) dur = a[i].slice(6);
+    else if (a[i].startsWith("--note=")) note = a[i].slice(7);
+    else if (!spec && !a[i].startsWith("-")) spec = a[i];
+    else throw new Error(`unexpected argument ${a[i]}`);
+  }
+  if (dur === "forever") return { spec, ms: 0, forever: true, note };
+  const m = /^(\d+)([mhdw])$/.exec(dur);
+  if (!m || !Number(m[1])) throw new Error("--for must be like 7d, 24h, 90m or forever");
+  return { spec, ms: Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[m[2]]!, forever: false, note };
+}
 
 const usage = `agent-v native [--folder DIR|auto] [--storage DIR] [--user-memory DIR|--no-user-memory] COMMAND
   setup [claude|codex|antigravity|all] [--workspace] [--no-instructions] [--no-hooks]
@@ -42,7 +61,10 @@ const usage = `agent-v native [--folder DIR|auto] [--storage DIR] [--user-memory
   checkpoint JSON | session ID | finish JSON
   autonomy                                                                Trust ledger, tiers, human-gated classes (always ask)
   autonomy guidance on|off                                                Tier guidance only; the human gate for business-critical actions cannot be turned off
-  autonomy reset [CLASS@AREA]                                             Forget approval history (all, or one key)`;
+  autonomy reset [CLASS@AREA]                                             Forget approval history (all, or one key)
+  autonomy allow CLASS[@AREA][:TARGET] [--for 7d|24h|forever] [--note TEXT]
+                                                                          Standing approval (default 30d). Run it yourself: the agent's attempt asks. @ci = all CI paths
+  autonomy revoke CLASS[@AREA][:TARGET] | all                             Remove standing approvals`;
 
 export { resolveProjectFolder };
 
@@ -310,6 +332,28 @@ async function main(args: string[]) {
         updateLedger(dir, l => { l.enabled = args[1] === "on"; });
       } else if (sub === "reset") {
         updateLedger(dir, l => { if (args[1]) delete l.classes[args[1]]; else l.classes = {}; });
+      } else if (sub === "allow") {
+        const opts = grantArgs(args.slice(1));
+        const spec = parseSpec(opts.spec);
+        if (!spec) throw new Error("usage: autonomy allow CLASS[@AREA][:TARGET] [--for 7d|24h|forever] [--note TEXT]");
+        if (spec.cls === "opaque-risky" || spec.cls === "grant-approval") throw new Error(`${spec.cls} can never be granted: it always asks.`);
+        if (!GRANTABLE.includes(spec.cls)) throw new Error(`unknown class ${spec.cls}. Classes: ${GRANTABLE.join(", ")}`);
+        const now = Date.now();
+        const expiresAt = opts.forever ? undefined : new Date(now + opts.ms).toISOString();
+        const areas = spec.area?.toLowerCase() === "ci" ? [...CI_AREAS] : [spec.area];
+        updateLedger(dir, l => {
+          for (const area of areas) {
+            const g: Grant = { cls: spec.cls, ...(area ? { area } : {}), ...(spec.target ? { target: spec.target } : {}), grantedAt: new Date(now).toISOString(), ...(expiresAt ? { expiresAt } : {}), ...(opts.note ? { note: opts.note } : {}) };
+            l.grants = [...(l.grants ?? []).filter(x => !sameGrant(x, g)), g];
+          }
+        });
+      } else if (sub === "revoke") {
+        if (!args[1]) throw new Error("usage: autonomy revoke CLASS[@AREA][:TARGET] | all");
+        const spec = args[1] === "all" ? null : parseSpec(args[1]);
+        if (args[1] !== "all" && !spec) throw new Error("usage: autonomy revoke CLASS[@AREA][:TARGET] | all");
+        const areas = spec?.area?.toLowerCase() === "ci" ? [...CI_AREAS] : [spec?.area];
+        // unspecified parts match any grant, so `revoke publish-deploy` removes every publish-deploy grant
+        updateLedger(dir, l => { l.grants = spec ? (l.grants ?? []).filter(g => !(g.cls === spec.cls && (!spec.area || areas.some(a => g.area?.toLowerCase() === a!.toLowerCase())) && (!spec.target || g.target === spec.target))) : []; });
       } else if (sub) throw new Error(usage);
       try { refreshTiers(dir, memory.experience()); } catch { /* tiers are informational */ }
       const l = readLedger(dir);
@@ -317,6 +361,8 @@ async function main(args: string[]) {
         guidance: l.enabled, level: l.level, tiersAt: l.tiersAt, tiers: l.tiers ?? {},
         humanGated: Object.fromEntries(CLASSES.map(c => [c, "always ask (human-gated)"])),
         note: "Business-critical actions always ask at every tier; only an explicit instruction in the user's current prompt passes. The ledger is history only.",
+        standingApprovals: activeGrants(l).map(g => ({ ...g, expires: g.expiresAt ?? "never" })),
+        ...((l.grants ?? []).length > activeGrants(l).length ? { expiredGrants: (l.grants ?? []).filter(g => !activeGrants(l).includes(g)) } : {}),
         effective: effective(l), history: l.classes, pending: Object.keys(l.pending).length, gatedClasses: GATED.length,
       });
     }

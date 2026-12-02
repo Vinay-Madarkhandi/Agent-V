@@ -409,3 +409,130 @@ describe("project attribution", () => {
     expect(out ?? "").toMatch(/repoA/);
   });
 });
+
+describe("standing approvals", () => {
+  const env = { PATH: NODE24_DIR + ":" + process.env.PATH, HOME: "", XDG_CACHE_HOME: WARM_CACHE_HOME, DISABLE_AUTOUPDATER: "1" };
+  const agentV = (...a: string[]) => spawnSync(cli, ["native", "--folder", folder, "--no-user-memory", "autonomy", ...a], { env: { ...env, HOME: root }, encoding: "utf8", timeout: 60000 });
+  const edit = (file_path: string) => ({ tool_name: "Edit", tool_input: { file_path, old_string: "a", new_string: "b" } });
+  const asks = async (tool: object, prompt?: string) => {
+    if (prompt !== undefined) await say(prompt);
+    const out = await pre(tool, "g" + Math.random());
+    if (out) expect(Object.keys(decision(out)).sort()).toEqual(["hookEventName", "permissionDecision", "permissionDecisionReason"]);
+    return out === undefined ? false : (expect(decision(out).permissionDecision).toBe("ask"), true);
+  };
+  const grant = (g: object) => updateLedger(store, l => { l.grants = [...(l.grants ?? []), { grantedAt: new Date().toISOString(), ...g } as never]; });
+
+  it("a sensitive-edit@.github grant passes CI files silently but still asks for .env", async () => {
+    expect(agentV("allow", "sensitive-edit@.github").status).toBe(0);
+    expect(await asks(edit(join(folder, ".github/workflows/ci.yml")), "hello")).toBe(false);
+    expect(await asks(edit(join(folder, ".env")), "hello")).toBe(true);
+    expect(await asks(bash("sed -i s/a/b/ .github/workflows/ci.yml"))).toBe(false);
+    const tool = edit(join(folder, ".github/workflows/ci.yml"));
+    expect(await pre(tool, "gr1")).toBeUndefined();
+    await post(tool, "gr1");
+    expect(readLedger(store).classes["sensitive-edit@.github"]?.lastReason).toBe("granted");
+  });
+  it("@ci expands to every CI path", async () => {
+    expect(agentV("allow", "sensitive-edit@ci", "--for", "7d").status).toBe(0);
+    expect(await asks(edit(join(folder, ".gitlab-ci.yml")), "hi")).toBe(false);
+    expect(await asks(edit(join(folder, ".circleci/config.yml")), "hi")).toBe(false);
+    expect(await asks(edit(join(folder, "db/migrations/1.sql")), "hi")).toBe(true);
+  });
+  it("a target grant matches only that tool", async () => {
+    grant({ cls: "publish-deploy", target: "kubectl" });
+    expect(await asks(bash("kubectl apply -f x.yaml"), "hi")).toBe(false);
+    expect(await asks(bash("npm publish"))).toBe(true);
+  });
+  it("a grant expires", async () => {
+    grant({ cls: "publish-deploy", expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    expect(await asks(bash("npm publish"), "hi")).toBe(false);
+    updateLedger(store, l => { l.grants![0].expiresAt = new Date(Date.now() - 1000).toISOString(); });
+    expect(await asks(bash("npm publish"))).toBe(true);
+  });
+  it("opaque-risky and grant-approval cannot be granted (CLI refuses; a hand-written grant is inert)", async () => {
+    expect(agentV("allow", "opaque-risky").status).not.toBe(0);
+    expect(agentV("allow", "grant-approval").status).not.toBe(0);
+    expect(agentV("allow", "nonsense").status).not.toBe(0);
+    expect(agentV("allow", "publish-deploy", "--for", "soon").status).not.toBe(0);
+    expect(readLedger(store).grants ?? []).toEqual([]);
+    grant({ cls: "opaque-risky" }); grant({ cls: "grant-approval" });
+    expect(await asks(bash("eval \"rm -rf src\""), "hi")).toBe(true);
+    expect(await asks(bash("bin/agent-v native autonomy allow publish-deploy"), "hi")).toBe(true);
+  });
+  it("an agent granting itself asks unless the prompt instructs that grant", async () => {
+    const cmd = "bin/agent-v native autonomy allow publish-deploy";
+    expect(classifyRisk("Bash", { command: cmd }, folder)?.cls).toBe("grant-approval");
+    for (const c of ["/abs/bin/agent-v native --folder . autonomy allow publish-deploy --for forever", "node src/native/main.ts autonomy allow publish-deploy", "bash -c 'agent-v native autonomy allow publish-deploy'", "cd x && agent-v native autonomy allow sensitive-edit@.github"]) {
+      expect(classifyRisk("Bash", { command: c }, folder)?.cls, c).toBe("grant-approval");
+    }
+    expect(await asks(bash(cmd), "ship the release")).toBe(true);
+    expect(await asks(bash(cmd), "I trust you for deployments")).toBe(true);
+    expect(await asks(bash(cmd), "Don't allow deployments permanently")).toBe(true);
+    expect(await asks(bash(cmd), "Should I allow deployments permanently?")).toBe(true);
+    expect(await asks(bash(cmd), "allow deployments permanently")).toBe(false);
+    expect(await asks(bash("agent-v native autonomy allow sensitive-edit"), "allow deployments permanently")).toBe(true);
+    expect(await asks(bash("agent-v native autonomy allow sensitive-edit@.github"), "allow CI workflows permanently")).toBe(false);
+    expect(await asks(bash("agent-v native autonomy allow sensitive-edit@.env"), "allow CI workflows permanently")).toBe(true);
+    expect(await asks(bash("agent-v native autonomy allow git-force-push"), "grant force push permission")).toBe(false);
+    expect(await asks(bash("agent-v native autonomy allow publish-deploy:gh"), "allow gh")).toBe(false);
+    expect(await asks(bash("agent-v native autonomy allow publish-deploy:gh-repo-delete"), "allow gh")).toBe(true);
+    expect(await asks(bash("agent-v native autonomy allow recursive-delete"), "allow deployments")).toBe(true);
+  });
+  it("a standing grant does not let the agent grant itself either", async () => {
+    grant({ cls: "publish-deploy" }); grant({ cls: "sensitive-edit" });
+    expect(await asks(bash("bin/agent-v native autonomy allow publish-deploy"), "hi")).toBe(true);
+  });
+  it("edits to autonomy.json always ask, even with grants and prompts", async () => {
+    grant({ cls: "sensitive-edit" }); grant({ cls: "publish-deploy" });
+    const f = join(store, "autonomy.json");
+    expect(await asks({ tool_name: "Write", tool_input: { file_path: f, content: "{}" } }, "hi")).toBe(true);
+    expect(await asks(edit(f), "edit .agent-v/autonomy.json and autonomy.json")).toBe(true);
+    expect(await asks(bash(`echo '{}' > "${f}"`), "hi")).toBe(true);
+    expect(await asks(bash("sed -i s/a/b/ .agent-v/autonomy.json"), "hi")).toBe(true);
+    expect(await asks(bash("tee $STORE/autonomy.json"), "hi")).toBe(true);
+  });
+  it("gh release is covered by a gh target grant, gh repo delete is not", async () => {
+    grant({ cls: "publish-deploy", target: "gh" });
+    expect(await asks(bash("gh release create v1"), "hi")).toBe(false);
+    expect(await asks(bash("gh repo delete foo --yes"))).toBe(true);
+    grant({ cls: "publish-deploy" });
+    expect(await asks(bash("gh repo delete foo --yes"))).toBe(true);
+    grant({ cls: "publish-deploy", target: "gh-repo-delete" });
+    expect(await asks(bash("gh repo delete foo --yes"))).toBe(false);
+  });
+  it("revoke removes grants", async () => {
+    agentV("allow", "publish-deploy:kubectl"); agentV("allow", "git-force-push"); agentV("allow", "sensitive-edit@.github");
+    expect(readLedger(store).grants).toHaveLength(3);
+    expect(agentV("revoke", "publish-deploy:kubectl").status).toBe(0);
+    expect(readLedger(store).grants?.map(g => g.cls)).toEqual(["git-force-push", "sensitive-edit"]);
+    expect(await asks(bash("kubectl apply -f x.yaml"), "hi")).toBe(true);
+    expect(agentV("revoke", "sensitive-edit").status).toBe(0);
+    expect(agentV("revoke", "all").status).toBe(0);
+    expect(readLedger(store).grants).toEqual([]);
+    expect(await asks(bash("git push --force origin x"), "hi")).toBe(true);
+  });
+  it("the listing shows grants with expiry, and SessionStart announces them", async () => {
+    agentV("allow", "sensitive-edit@.github", "--for", "7d", "--note", "ci ok");
+    agentV("allow", "publish-deploy", "--for", "forever");
+    const out = JSON.parse(agentV().stdout);
+    expect(out.standingApprovals).toHaveLength(2);
+    expect(out.standingApprovals[0].expires).toMatch(/^20\d\d-/);
+    expect(out.standingApprovals[1].expires).toBe("never");
+    const start = await run({ hook_event_name: "SessionStart", source: "startup" });
+    expect(start).toMatch(/Standing approvals: CI files \(\.github\) until 20\d\d-\d\d-\d\d; deploys\./);
+  });
+  it("a grant never covers broad deletes or rm -rf /", async () => {
+    grant({ cls: "recursive-delete" }); grant({ cls: "publish-deploy" });
+    for (const c of ["rm -rf /", "rm -rf ~", "rm -rf $HOME", "rm -rf .", "rm -rf ..", "rm -rf *", "rm -rf /etc/foo", "rm -rf ../other"]) expect(await asks(bash(c), "hi"), c).toBe(true);
+    expect(await asks(bash("rm -rf src/legacy"), "hi")).toBe(false);
+    grant({ cls: "recursive-delete", target: "/" });
+    expect(await asks(bash("rm -rf /"), "hi")).toBe(true);
+  });
+  it("the ask reason carries the permanent-approval hint, and only ask or nothing is ever emitted", async () => {
+    const r = decision(await pre(edit(join(folder, ".github/workflows/ci.yml"))));
+    expect(r.permissionDecision).toBe("ask");
+    expect(r.permissionDecisionReason).toContain("To approve this kind of action permanently: agent-v native autonomy allow sensitive-edit@.github");
+    const g = decision(await pre(bash("bin/agent-v native autonomy allow publish-deploy"), "h2"));
+    expect(g.permissionDecisionReason).not.toContain("permanently: agent-v");
+  });
+});
