@@ -4,7 +4,7 @@ The companion runs on Linux and macOS as a stdio MCP server. A client can recall
 
 ## Prerequisites
 
-- `git`.
+- `git` is optional. Folders without a repository work too; see [No git required](#no-git-required-multi-repo-folders).
 - Node.js 24+, or npm with network access once. If Node is older than 24 (or missing), the launcher fetches an isolated Node 24.16.0 on first run and caches it. This is silent and takes about 10 seconds. A Node 22 on your PATH is fine.
 - Linux only: util-linux `flock`.
 - `python3` 3.11+ only for Codex. Agent V uses it to validate and merge TOML when a Codex `config.toml` (global, T3 shadow, or project `.codex/config.toml`) already has content. Claude Code and Antigravity setup do not need it. You do not need `npm ci`.
@@ -69,7 +69,7 @@ The CLI launchers keep your environment, account and client permissions. Codex r
 claude mcp get agent_v_native
 ```
 
-`native status` prints a JSON health report: per client, whether the MCP entry, the instruction block and the Claude hooks are present; the store location; the tail of `hooks.log`; and a live self-test of the hook command. `"ok": true` means all detected clients are wired and the hook works. `claude mcp get agent_v_native` should show the server as connected.
+`native status` prints a JSON health report: per client, whether the MCP entry and the instruction block are present; for Claude, whether all eight hook events are installed (`missing` lists any that are not); the store location; the tail of `hooks.log`; and a live self-test of the hook command. `"ok": true` means all detected clients are wired and the hook works. `claude mcp get agent_v_native` should show the server as connected.
 
 ## Uninstall and rollback
 
@@ -78,7 +78,7 @@ claude mcp get agent_v_native
 ~/agent-v/bin/agent-v native uninstall claude --workspace
 ```
 
-This removes only Agent V's MCP entries, its fenced instruction blocks (`<!-- agent-v:native:start -->` to `<!-- agent-v:native:end -->`) and its Claude hooks. Your other settings and hooks stay. It never deletes memory stores (`.agent-v/` in each project, or the `--storage` directory, and the personal store). Delete those by hand if you want them gone. Run `setup` again at any time to put everything back.
+This removes only Agent V's MCP entries, its fenced instruction blocks (`<!-- agent-v:native:start -->` to `<!-- agent-v:native:end -->`) and its Claude hooks, all eight events. Removing the hooks also removes the human gate. Your other settings and hooks stay. It never deletes memory stores (`.agent-v/` in each project, or the `--storage` directory, and the personal store). Delete those by hand if you want them gone. Run `setup` again at any time to put everything back.
 
 Uninstall leaves a few harmless leftovers that you can delete: small `*.agent-v.lock` files next to the edited configs, any config folder that setup created and that is now empty (for example `~/.codex`), and `.agent-v/working/` markers in projects.
 
@@ -108,6 +108,7 @@ All commands take the global options `[--folder DIR|auto] [--storage DIR] [--use
 | `seed` \| `dream` \| `review [accept-all\|dream]` | Onboard from project files, consolidate, or bulk review. |
 | `graph [OPTIONS_JSON]` \| `handoff GOAL [OPTIONS_JSON]` | Inspect the knowledge graph or print a handoff brief. |
 | `accept ID` \| `reject ID` | Decide on a candidate memory. |
+| `autonomy [guidance on\|off \| reset [CLASS@AREA]]` | Show tiers, the human gate and approval history; set tier guidance; forget history. `autonomy on` and `autonomy off` are refused. See [Earned autonomy](#earned-autonomy). |
 
 Advanced and plumbing. You normally never run these; clients and hooks do:
 
@@ -133,11 +134,11 @@ On the machine running the provider, either run `native setup codex` once (for g
 
 ## Always-on memory loop in Claude Code (hooks)
 
-`agent-v native setup claude` (or `all`) also writes Agent V's lifecycle hooks into Claude Code's `settings.json`: `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) by default, or `.claude/settings.json` in the project with `--workspace`. Other settings and hooks are preserved, and re-running setup replaces only Agent V's own hook entries. Pass `--no-hooks` to skip this step.
+`agent-v native setup claude` (or `all`) also writes Agent V's lifecycle hooks into Claude Code's `settings.json`: `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) by default, or `.claude/settings.json` in the project with `--workspace`. Eight hook events are installed. Other settings and hooks are preserved, and re-running setup replaces only Agent V's own hook entries. Pass `--no-hooks` to skip this step; that also turns off the human gate, which runs as the `PreToolUse` hook.
 
 | Event | What Agent V does |
 |---|---|
-| `SessionStart` | On a fresh `startup` only, dreams if due. Injects up to 8 accepted memories (3,000 characters), the folder's experience line, up to 3 active sessions with their next steps, and a count of items needing review. |
+| `SessionStart` | On a fresh `startup` only, dreams if due. Injects up to 8 accepted memories (3,000 characters), the folder's experience line, a `Workspace:` line when the folder holds several projects (see [No git required](#no-git-required-multi-repo-folders)), the `Autonomy:` line (see [Earned autonomy](#earned-autonomy)), up to 3 active sessions with their next steps, and a count of items needing review. |
 | `UserPromptSubmit` | Recalls up to 5 memories that match the prompt by term, index or graph link (not merely recent or salient) and injects them. A memory is injected at most once per session, and each injection counts as a rehearsal. Short prompts (at most 300 characters, not a question or "never mind") are saved as accepted memories (see below) when they start with `remember (that)`, `from now on`, `going forward` or `note for the future`, or start with `always` / `never` and are a single sentence that is not about a specific file (no path-like token or file extension). A prompt that merely mentions "remember that" mid-sentence is not saved, and neither is a directive whose normalized text is already an accepted memory. Every prompt is added to working memory. |
 | `PostToolUse` (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash`) | Records successful file edits (project-relative paths) and Bash commands with their outcome in working memory. |
 | `PostToolUseFailure` (`Bash`) | Records the failed command and the first line of its error. |
@@ -155,7 +156,120 @@ On the machine running the provider, either run `native setup codex` once (for g
 
 **Recovery.** When a failed command is later followed by a successful command with the same first two words in the same session, up to 5 recovery lessons are proposed as episodic candidates. Each names the failed command, its error, the fix and the files edited in between.
 
-**Storage and safety.** Working memory is plain JSONL in `.agent-v/working/<session>.jsonl` (or the `--storage` equivalent). Buffers are deleted at `SessionEnd`, and abandoned buffers are pruned after 14 days. Any string that contains a credential pattern is replaced with `[redacted: contained a credential]` before it is stored. Hooks never block Claude: errors are written to `hooks.log` in the store directory, with messages scrubbed, and nothing is printed to the session. Hook timeouts are 10–30 seconds; `PostToolUse`, `PostToolUseFailure` and `Stop` run asynchronously.
+**Storage and safety.** Working memory is plain JSONL in `.agent-v/working/<session>.jsonl` (or the `--storage` equivalent). Buffers are deleted at `SessionEnd`, and abandoned buffers are pruned after 14 days. Any string that contains a credential pattern is replaced with `[redacted: contained a credential]` before it is stored. Hooks never block Claude: errors are written to `hooks.log` in the store directory, with messages scrubbed, and nothing is printed to the session. Hook timeouts are 5–30 seconds. `PostToolUse`, `PostToolUseFailure` and `Stop` run asynchronously. `PreToolUse` runs synchronously, because it must answer before the tool runs. Its only output is `ask`.
+
+## No git required; multi-repo folders
+
+Agent V does not need git. For each session it picks the memory folder by walking up from the folder Claude Code opened, in this order:
+
+1. The nearest ancestor that already holds an Agent V store (`.agent-v/native-memory.json`). An existing store wins even when a nearer `.git` exists.
+2. Otherwise, the nearest ancestor with a `.git` entry (a directory, or a file in a worktree or submodule).
+3. Otherwise, the folder you opened.
+
+The walk stops before your home directory and `/`, so a `.git` or store there is never picked up.
+
+**The store ignores itself.** The store is the `.agent-v/` directory in the chosen folder. The first time Agent V writes there, it creates `.agent-v/.gitignore` containing `*`. Git then ignores the whole directory, including that file, so the store never appears in `git status`. Your repository's own `.gitignore` is never edited, and no repository file is touched. Agent V creates the ignore file only when it is missing, so an edited file is kept as you left it.
+
+**Workspace projects.** A folder can hold several repositories or projects and have no single root. At session start Agent V scans it and caches the result in `.agent-v/workspace.json` for one hour:
+
+- The folder itself, plus subfolders up to two levels deep. Hidden folders, `node_modules`, `vendor`, `dist`, `build`, `target` and `.venv` are skipped. At most 20 projects are recorded.
+- A subfolder is a project when it has a `.git` entry or a manifest: `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle` or `build.gradle.kts`, `composer.json` or `Gemfile`. Its name comes from `package.json` when present.
+- For a git project, the `origin` remote is read from the git config. No git command runs. The remote is stored as `host/path`. Any user name or password, query string and fragment are removed. A remote that still looks like a credential, or that contains whitespace, is left out.
+
+Memory is still one store per resolved folder. Detected projects are context, not separate stores.
+
+**The Workspace line.** When the folder has nested projects, SessionStart includes one line, for example:
+
+```
+Workspace: 2 projects — api (node, git: example.com/acme/api) at api/, web (node) at web/
+```
+
+When the folder is itself a git repository with no nested projects, the line names only that root. Otherwise no line is added.
+
+## Human-gated actions
+
+Some actions can cause business harm: rewriting history, pushing to a protected branch, deleting data, publishing or deploying, and changing secrets or CI. Agent V's `PreToolUse` hook stops each of these and asks you to confirm before it runs. This applies at every experience level and every autonomy tier. No setting turns it off.
+
+When the gate triggers, Claude Code shows its usual confirmation with a reason such as `Agent V: human approval required for business-critical action (git-force-push: git push --force origin feature/login).`
+
+| Class | Examples |
+|---|---|
+| `git-force-push` | `git push --force`, `-f`, `--force-with-lease`, a `+branch` refspec |
+| `git-push-protected` | A plain push to `main`, `master` or `release*` |
+| `git-history-rewrite` | `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore` of the working tree, `git stash drop` or `clear`, `git branch -D`, `git push --delete` or `--mirror`, `git reflog expire`, `git gc --prune=now`, `git filter-branch` or `filter-repo`, `git worktree remove --force` |
+| `recursive-delete` | `rm -r` or `rm -rf` on a path outside build output, `shred`, `find … -delete`. Removing `node_modules`, `dist`, `build`, `.cache`, `target` or `coverage`, or a temporary path outside the project, does not ask. |
+| `db-destructive` | `DROP TABLE`, `DATABASE` or `SCHEMA`; `TRUNCATE`; `ALTER TABLE … DROP`; `DELETE FROM` with no `WHERE`; `FLUSHALL` or `FLUSHDB`; `dropdb`; `prisma migrate reset`; `prisma db push --force-reset`; `rails db:drop` or `db:reset`; `manage.py flush`; `alembic downgrade`; Mongo `dropDatabase` |
+| `publish-deploy` | `npm publish`, `cargo publish`, `twine upload`, `docker push`, `gh release`, `gh repo delete`, `kubectl apply` or `delete`, `helm install`, `upgrade`, `uninstall` or `rollback`, `terraform apply` or `destroy`, `vercel deploy` or `--prod`, `netlify deploy`, `wrangler deploy`, `firebase deploy`, `serverless deploy`, `aws s3 rm`, `make deploy`, pushing a version tag or `--tags` |
+| `sensitive-edit` | An Edit, Write, or a Bash write (redirect, `tee`, `sed -i`, `cp`, `mv`, `rm`) to `.env*` files (except `.env.example`, `.sample`, `.template`, `.dist`), `secrets` or `credentials` files and folders, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `id_rsa*`, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `*.tfstate`, CI files and folders (`.github/`, `.gitlab/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, and similar), and migration folders (`migrations/`, `migrate/`, `alembic/versions/`) |
+| `opaque-risky` | Commands the classifier cannot see into: `eval`, `$(…)` or backticks, a pipe into `sh`, `sudo -s` or `-i`, `su -c`, `ssh host command`, `python -c`, `node -e`. These fail closed when the same text also contains a danger word (`rm`, `push`, `drop`, `delete`, `publish`, `deploy`, `reset`, `clean`, `truncate`, `flush`, `destroy`, and similar). |
+
+Some risks can never be waived by an instruction: opaque commands, SQL read from a file (`psql -f`), and deletes whose target is a variable, a glob, `/`, `.`, `~`, or a path outside the project.
+
+**The instruction exception.** The gate steps aside for an action only when your current message explicitly tells Claude to do that exact action and names its target. The message must:
+
+- contain a sentence that starts with the action's verb (for example `force-push`, `publish`, `drop`), after optional words such as "please" or "go ahead and";
+- not be negated and not be a question;
+- name the action's target: the tool, path, table or branch.
+
+Every risky part of the call must be covered. The exception lasts only until your next message. For example, "Force-push feature/login to origin" waives that force push. "Should I force-push feature/login?" does not. "Don't push to main" does not.
+
+**What the gate does not do.** It never auto-approves. It never returns allow or deny. It only adds a confirmation: Claude Code's own permissions and sandbox apply exactly as before. Autonomy tiers and `autonomy guidance off` never change the gate.
+
+**Stance.** This is a best-effort guardrail on Claude Code's tools, not a sandbox. Claude Code's own permission system and sandbox remain the hard boundary. The classifier parses shell text heuristically. Commands it cannot see into (`eval`, `$(...)`, pipes into a shell, `ssh` or `su -c`, interpreter one-liners) fail closed to "ask" whenever the raw text also contains a danger word (rm, push, drop, delete, publish, deploy, ...). A user instruction only waives the ask for an action whose class and signature (tool, target, table, branch) it names, in an imperative, non-negated, non-question sentence of the current prompt, and only until the next prompt. Every target of the call must be named. Empty signatures and broad targets are never authorized.
+
+**Out of scope.** The gate does not detect:
+
+- variable indirection (`$CMD`) or `$(…)` without a danger word;
+- shell aliases and functions;
+- the contents of scripts. Only script names such as deploy, release, publish or prod are gated. `package.json` is never read, so `npm run` script bodies are not inspected;
+- container exec payloads (`docker exec`, `kubectl exec`) and ssh remote commands, beyond the danger-word check above.
+
+It also does not cover tools other than Bash, Edit, Write, MultiEdit and NotebookEdit (other MCP servers, plugins, web actions), other clients (Codex, Antigravity), Claude sessions set up with `--no-hooks`, or anything done outside Claude Code, such as in your own terminal or in CI.
+
+## Earned autonomy
+
+Agent V records how sessions turn out in each area of your project and maps that record to a tier. The tier controls only how independently Claude works on everything else. It never changes the human gate.
+
+An **area** is the first path segment of a file, or the first two segments under `src`, `lib`, `packages` or `apps` (for example `packages/api`). `*` means the whole folder.
+
+| Tier | Reached when, per area | What the SessionStart guidance says |
+|---|---|---|
+| `supervised` | The default. Level Intern or Junior, fewer than 3 sessions in the area, or a success share under 70%. | Ask when requirements are ambiguous; check in before large or uncertain changes. |
+| `guided` | Level Mid or higher, at least 3 sessions in the area, success share 70% or more. | Proceed on routine and previously-proven work without asking; ask on novel or risky changes. |
+| `independent` | Level Senior or Staff, at least 8 sessions in the area, success share 80% or more. | Work end to end without check-ins; verify with a fresh read-only subagent and tests instead of asking the human; still stop for contradictions with recorded rules or high-impact decisions. |
+
+The success share is the sessions with a `success` outcome divided by all sessions in the area. The level comes from XP: Intern (0), Junior (50), Mid (250), Senior (800), Staff (2000). A level can be held lower when experience is narrow: Senior needs 4 areas, and Staff needs 8 areas and 5 patterns.
+
+**What a tier changes.** Only the guidance text at SessionStart. A tier does not change permissions, the human gate, or memory. The `independent` tier is the one that tells Claude to verify with a fresh read-only subagent and tests rather than ask you.
+
+**The SessionStart Autonomy line.** For example:
+
+```
+Autonomy: guided in src (5 sessions, 80%) · supervised elsewhere.
+Proceed on routine and previously-proven work without asking; ask on novel or risky changes.
+Business-critical actions (force-push, protected-branch push, ...) always require explicit human approval.
+```
+
+The first line lists up to four areas that are above `supervised`, with `independent` areas first, then by session count. The second line is the guidance for the overall (`*`) tier. The third line is the gate, which is always present. When guidance is off, only the gate line is sent.
+
+**The `autonomy.json` history.** Stored in the store directory (`.agent-v/autonomy.json`), it holds:
+
+- `enabled`: whether tier guidance is on.
+- `tiers`, `tiersAt`, `level`: a cache written at SessionStart and SessionEnd, so the gate never opens the memory store.
+- `classes`: approval and denial counts per `class@area` key, with streaks, last-seen times and whether an approval was instructed.
+- `pending`: risky calls still waiting for an outcome. Entries older than 24 hours are dropped.
+
+A risky call that completes (a PostToolUse event) counts as approved, with reason `confirmed`, or `instructed` when your message authorized it. A call that reports a failure (PostToolUseFailure) counts as neither. A call with no outcome by your next message in that session counts as declined, and Agent V records a `User declined …` episode. History is informational only. Tiers come from recorded session outcomes, and no count changes the gate.
+
+**The CLI:**
+
+```bash
+agent-v native autonomy                       # JSON: guidance, tiers, gate, history (refreshes tiers)
+agent-v native autonomy guidance on|off       # tier guidance only
+agent-v native autonomy reset [CLASS@AREA]    # forget history: all, or one key such as recursive-delete@src
+```
+
+`agent-v native autonomy on` and `autonomy off` are refused with: "The human gate cannot be switched off." The gate is not a preference, so it has no switch. Only tier guidance can be turned off, and that never affects the gate.
 
 ## How memory behaves like a person's
 
@@ -254,7 +368,7 @@ Agent V combines with research-backed multi-agent workflows across Claude Code, 
 
 Proposals matching the project's known credential patterns are rejected before writing. Native memory validates status filters strictly and refuses malformed stored records.
 
-* **Folder memory:** Written to `.agent-v/native-memory.json`, human-readable `MEMORY.md`, and indexed `native-memory.sqlite` inside the enclosing project/git root (or explicit `--folder DIR`). Exclude `.agent-v/` from version control in your projects. For external storage (for example, `~/Desktop/Agent-V-Memory`), prefix commands with `--storage DIR` or set `AGENT_V_NATIVE_STORAGE`. The external directory stores a separate SHA-256 namespace per canonical folder path.
+* **Folder memory:** Written to `.agent-v/native-memory.json`, human-readable `MEMORY.md`, and indexed `native-memory.sqlite` inside the enclosing project/git root (or explicit `--folder DIR`). `.agent-v/` ignores itself through its own `.gitignore` (see [No git required](#no-git-required-multi-repo-folders)), so you do not need to exclude it in your projects. For external storage (for example, `~/Desktop/Agent-V-Memory`), prefix commands with `--storage DIR` or set `AGENT_V_NATIVE_STORAGE`. The external directory stores a separate SHA-256 namespace per canonical folder path.
 * **Personal memory (cross-folder consistency):** Enabled by default at `~/.agent-v/native/user-memory` (override with `--user-memory DIR` or `AGENT_V_USER_MEMORY`, or disable with `--no-user-memory`). When a `folder` entry and a `user` entry share the same `key`, folder knowledge overrides personal preferences for that workspace while keeping the personal preference intact everywhere else.
 * **Durability:** Concurrent writes take a kernel lock, replace `native-memory.json` and `MEMORY.md` atomically, and sync `native-memory.sqlite` in WAL mode. Use a local filesystem supporting advisory locks and atomic rename.
 

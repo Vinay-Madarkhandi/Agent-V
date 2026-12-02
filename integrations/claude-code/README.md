@@ -82,7 +82,7 @@ These are Claude Code's own enforcement mechanisms. Prompts and hooks are not re
 
 ## Native memory hooks
 
-Separately from `agent-v claude`, `agent-v native setup claude` installs Agent V's native memory into Claude Code for every session, including plain `claude`. It registers the MCP server and writes lifecycle hooks to `~/.claude/settings.json` (or `.claude/settings.json` with `--workspace`), preserving your other hooks. Pass `--no-hooks` to skip the hooks. See [native memory hooks](../../docs/NATIVE.md#always-on-memory-loop-in-claude-code-hooks) for the events and behavior.
+Separately from `agent-v claude`, `agent-v native setup claude` installs Agent V's native memory into Claude Code for every session, including plain `claude`. It registers the MCP server and writes lifecycle hooks to `~/.claude/settings.json` (or `.claude/settings.json` with `--workspace`), preserving your other hooks. Its `PreToolUse` hook asks you to confirm business-critical actions (such as force-pushes, publishes and secret edits) before Claude runs them; it never allows or denies on its own, and `--no-hooks` turns it off too. Pass `--no-hooks` to skip the hooks. See [native memory hooks](../../docs/NATIVE.md#always-on-memory-loop-in-claude-code-hooks) for the events and behavior.
 
 ## Requirements
 

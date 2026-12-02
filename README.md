@@ -23,8 +23,10 @@
 
 Native folder memory gives Claude Code, Codex and Antigravity a local memory that persists across sessions. No daemon, no `npm ci`, no build step.
 
+It works in folders with or without git, including folders that hold several repositories. In Claude Code, a human gate asks you to confirm business-critical actions such as force-pushes, publishes and secret edits, and nothing auto-approves them. Details: [docs/NATIVE.md](docs/NATIVE.md).
+
 **Prerequisites**
-- `git`.
+- `git` is optional.
 - Node.js 24+, **or** npm with network access once. The launcher fetches an isolated Node 24.16.0 on first run (silent, about 10 seconds) and caches it. A Node 22 on your PATH is fine.
 - Linux only: util-linux `flock`.
 - `python3` 3.11+ only if you use Codex and `~/.codex/config.toml` (or a project `.codex/config.toml`) already has content. It is used to merge the TOML safely. Claude Code and Antigravity do not need it.
