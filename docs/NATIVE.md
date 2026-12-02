@@ -108,7 +108,7 @@ All commands take the global options `[--folder DIR|auto] [--storage DIR] [--use
 | `seed` \| `dream` \| `review [accept-all\|dream]` | Onboard from project files, consolidate, or bulk review. |
 | `graph [OPTIONS_JSON]` \| `handoff GOAL [OPTIONS_JSON]` | Inspect the knowledge graph or print a handoff brief. |
 | `accept ID` \| `reject ID` | Decide on a candidate memory. |
-| `autonomy [guidance on\|off \| reset [CLASS@AREA]]` | Show tiers, the human gate and approval history; set tier guidance; forget history. `autonomy on` and `autonomy off` are refused. See [Earned autonomy](#earned-autonomy). |
+| `autonomy [guidance on\|off \| reset [CLASS@AREA]]` | Show tiers, the human gate and approval history; set tier guidance; forget history. `autonomy allow` and `autonomy revoke` manage [standing approvals](#human-gated-actions). `autonomy on` and `autonomy off` are refused. See [Earned autonomy](#earned-autonomy). |
 
 Advanced and plumbing. You normally never run these; clients and hooks do:
 
@@ -215,6 +215,24 @@ Some risks can never be waived by an instruction: opaque commands, SQL read from
 - name the action's target: the tool, path, table or branch.
 
 Every risky part of the call must be covered. The exception lasts only until your next message. For example, "Force-push feature/login to origin" waives that force push. "Should I force-push feature/login?" does not. "Don't push to main" does not.
+
+**Standing approvals.** If you trust Claude with a whole kind of action (for example CI files, or deploys), grant it once instead of answering every prompt. Run this yourself, in your own terminal:
+
+```
+agent-v native autonomy allow CLASS[@AREA][:TARGET] [--for 7d|24h|90m|forever] [--note TEXT]
+agent-v native autonomy revoke CLASS[@AREA][:TARGET] | all
+agent-v native autonomy            # lists grants with their expiry
+```
+
+`CLASS` is a class from the table above (`sensitive-edit`, `publish-deploy`, `git-force-push`, ...). `AREA` is a path prefix (`sensitive-edit@.github`; `@ci` covers `.github`, `.gitlab`, `.circleci` and the root CI files) and `TARGET` is the tool or action token (`publish-deploy:kubectl`, `publish-deploy:gh`). The default duration is 30 days. Grants live in `.agent-v/autonomy.json`. A matching, unexpired grant makes the hook stay silent, so Claude Code's normal permission flow continues, and the approval is recorded in the history as `granted`. SessionStart lists the active grants (`Standing approvals: CI files (.github) until 2027-01-01; deploys.`), and the gate's ask message tells you the command to approve that kind of action permanently.
+
+What a grant never does:
+
+- `opaque-risky` and `grant-approval` can never be granted; the CLI refuses them.
+- Broad delete targets (`/`, `~`, `$HOME`, `.`, `..`, globs, absolute paths outside the project) are never covered.
+- `gh repo delete` is not covered by a `gh` or bare `publish-deploy` grant; only `publish-deploy:gh-repo-delete` covers it.
+
+Claude cannot grant itself an approval. A Bash call that runs `agent-v native autonomy allow` (through any path to the CLI) is its own human-gated class, `grant-approval`, which no grant can cover. Only your current message waives it: an imperative sentence starting with allow, grant, approve or permit that names the class or its plain-language equivalent: CI, workflows or pipelines (a CI-path `sensitive-edit` grant), deploy, deployment, release or publish (`publish-deploy`), force push (`git-force-push`), `gh` (`publish-deploy:gh`). "Allow deployments permanently" qualifies; "I trust you with deployments" does not. Edits to `.agent-v/autonomy.json` through Edit, Write or a Bash write always ask and no grant or instruction waives them. You can always run the CLI in your own terminal.
 
 **What the gate does not do.** It never auto-approves. It never returns allow or deny. It only adds a confirmation: Claude Code's own permissions and sandbox apply exactly as before. Autonomy tiers and `autonomy guidance off` never change the gate.
 
