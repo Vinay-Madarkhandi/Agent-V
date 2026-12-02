@@ -23,13 +23,14 @@ import { atomicWrite } from "../util/fs.ts";
 import { withFileLock } from "../util/lock.ts";
 import { scrub } from "./working.ts";
 import { ensureStoreIgnore } from "./store.ts";
-import { authorizes, classifyAll } from "./risk.ts";
+import { authorizes, classifyAll, grantCovers, UNGRANTABLE, type Grant, type Risk } from "./risk.ts";
 import { areaOf, LEVELS, type ExperienceProfile } from "./experience.ts";
 
 export type Tier = "supervised" | "guided" | "independent";
 export type Decision = "ask" | "pass";
-export interface Stat { approved: number; denied: number; streak: number; instructed?: number; lastReason?: string; lastApprovedAt?: string; lastDeniedAt?: string }
-export interface Pending { key: string; keys?: string[]; at: number; sid?: string; cmd?: string; instructed?: boolean }
+export interface Stat { approved: number; denied: number; streak: number; instructed?: number; granted?: number; lastReason?: string; lastApprovedAt?: string; lastDeniedAt?: string }
+export interface Pending { key: string; keys?: string[]; at: number; sid?: string; cmd?: string; instructed?: boolean; granted?: boolean }
+export type { Grant };
 export interface Ledger {
   /** Tier-based behaviour guidance on/off. NEVER affects the human gate. */
   enabled: boolean;
@@ -38,9 +39,13 @@ export interface Ledger {
   tiers?: { [area: string]: Tier };
   tiersAt?: string;
   level?: string;
+  /** Standing approvals set by the human with `agent-v native autonomy allow`. Never writable by the agent (see risk.ts grant-approval). */
+  grants?: Grant[];
 }
 
-export const CLASSES = ["git-force-push", "git-history-rewrite", "recursive-delete", "db-destructive", "publish-deploy", "sensitive-edit", "opaque-risky"] as const;
+export const CLASSES = ["git-force-push", "git-history-rewrite", "recursive-delete", "db-destructive", "publish-deploy", "sensitive-edit", "opaque-risky", "grant-approval"] as const;
+/** Classes a standing approval may name. */
+export const GRANTABLE: readonly string[] = CLASSES.filter(c => !UNGRANTABLE.includes(c));
 /** Every class is human-gated: always asks, at every tier. */
 export const GATED: readonly string[] = CLASSES;
 
@@ -82,7 +87,7 @@ export function readLedger(storeDir: string): Ledger {
   try {
     const raw = JSON.parse(readFileSync(ledgerPath(storeDir), "utf8"));
     if (!raw || typeof raw !== "object") return emptyLedger();
-    return { ...raw, enabled: raw.enabled !== false, classes: raw.classes ?? {}, pending: raw.pending ?? {} };
+    return { ...raw, enabled: raw.enabled !== false, classes: raw.classes ?? {}, pending: raw.pending ?? {}, ...(Array.isArray(raw.grants) ? { grants: raw.grants.filter((g: unknown) => g && typeof g === "object" && typeof (g as Grant).cls === "string") } : {}) };
   } catch { return emptyLedger(); }
 }
 
@@ -119,15 +124,29 @@ export function preToolUse(storeDir: string, folder: string, sid: string, input:
   const keys = [...new Set(risks.map(r => `${r.cls}@${r.area}`))];
   const ti = (input.tool_input ?? {}) as Record<string, unknown>;
   const what = scrub(String(ti.command ?? ti.file_path ?? ti.notebook_path ?? ti.path ?? ""), 120);
-  // The exception applies only when the prompt authorizes EVERY risky part of the call.
-  const instructed = risks.every(r => authorizes(currentPrompt, r));
+  // The exception applies only when every risky part is covered by a human standing approval or by the prompt.
+  const grants = readLedger(storeDir).grants ?? [];
+  const byGrant = (r: Risk) => grants.some(g => grantCovers(g, r));
+  const covered = risks.every(r => byGrant(r) || authorizes(currentPrompt, r));
+  const granted = covered && risks.some(r => byGrant(r) && !authorizes(currentPrompt, r));
+  const instructed = covered && !granted;
   const id = typeof input.tool_use_id === "string" ? input.tool_use_id : "";
-  if (id) try { updateLedger(storeDir, l => { l.pending[id] = { key: keys[0], keys, at: Date.now(), sid, cmd: what, ...(instructed ? { instructed } : {}) }; }); } catch { /* history only */ }
-  if (instructed) return undefined;
+  if (id) try { updateLedger(storeDir, l => { l.pending[id] = { key: keys[0], keys, at: Date.now(), sid, cmd: what, ...(instructed ? { instructed } : {}), ...(granted ? { granted } : {}) }; }); } catch { /* history only */ }
+  if (covered) return undefined;
   const classes = [...new Set(risks.map(r => r.cls))].join(", ");
   const notes = [...new Set(risks.map(r => r.note).filter(Boolean))].join(" ");
-  const reason = `Agent V: human approval required for business-critical action (${classes}: ${what || classes}). This is never automated, regardless of experience.${notes ? " " + notes : ""}`;
+  const hint = grantHint(risks);
+  const reason = `Agent V: human approval required for business-critical action (${classes}: ${what || classes}). This is never automated, regardless of experience.${notes ? " " + notes : ""}${hint ? " " + hint : ""}`;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: reason } });
+}
+
+/** The "approve permanently" hint for the first grantable risk; none when only ungrantable risks asked. */
+function grantHint(risks: Risk[]): string {
+  if (risks.some(r => r.cls === "grant-approval")) return "Standing approvals can only be granted by you, in your own terminal.";
+  const r = risks.find(x => !x.never && !UNGRANTABLE.includes(x.cls) && !x.sig.includes("\0never"));
+  if (!r) return "";
+  const area = r.path ? "@" + r.path.split("/")[0] : "";
+  return `To approve this kind of action permanently: agent-v native autonomy allow ${r.cls}${area}`;
 }
 
 /** History only. PostToolUse for a pending id = approved (confirmed by the user, or instructed); plain failure = neither. */
@@ -142,7 +161,8 @@ export function postOutcome(storeDir: string, id: string, failure: boolean) {
     for (const key of p.keys ?? [p.key]) {
       const s = stat(l, key);
       s.approved++; s.streak++; s.lastApprovedAt = new Date().toISOString();
-      s.lastReason = p.instructed ? "instructed" : "confirmed";
+      s.lastReason = p.granted ? "granted" : p.instructed ? "instructed" : "confirmed";
+      if (p.granted) s.granted = (s.granted ?? 0) + 1;
       if (p.instructed) s.instructed = (s.instructed ?? 0) + 1;
     }
   });
@@ -200,6 +220,20 @@ export function formatAutonomy(profile: ExperienceProfile, ledger: Ledger): stri
     .sort((a, b) => (tiers[b] === "independent" ? 1 : 0) - (tiers[a] === "independent" ? 1 : 0) || profile.areas[b].sessions - profile.areas[a].sessions)
     .slice(0, 4).map(a => `${tiers[a]} in ${a} (${pct(a)})`);
   return [`Autonomy: ${[...parts, "supervised elsewhere"].join(" · ")}.`, GUIDANCE[tiers["*"]], GATE];
+}
+
+const grantLabel = (g: Grant) => {
+  const ci = g.cls === "sensitive-edit" && g.area && /^(\.github|\.gitlab|\.circleci|\.gitlab-ci\.yml|\.travis\.yml|jenkinsfile|azure-pipelines\.yml|bitbucket-pipelines\.yml|appveyor\.yml)$/i.test(g.area);
+  const base = ci ? `CI files (${g.area})` : g.cls === "publish-deploy" ? (g.target ? `deploys (${g.target})` : "deploys") : g.cls === "git-force-push" ? "force-push" : `${g.cls}${g.area ? ` (${g.area})` : ""}${g.target ? `:${g.target}` : ""}`;
+  return g.expiresAt ? `${base} until ${g.expiresAt.slice(0, 10)}` : base;
+};
+export const activeGrants = (l: Ledger, now = Date.now()): Grant[] => (l.grants ?? []).filter(g => g.expiresAt === undefined || Date.parse(g.expiresAt) > now);
+/** SessionStart line: the human's active standing approvals, or undefined when none. */
+export function formatGrants(l: Ledger): string | undefined {
+  const gs = activeGrants(l);
+  if (!gs.length) return undefined;
+  const shown = gs.slice(0, 4).map(grantLabel);
+  return `Standing approvals: ${shown.join("; ")}${gs.length > 4 ? `; +${gs.length - 4} more` : ""}.`;
 }
 
 /** What the gate does at each cached tier: every class always asks. */

@@ -4,7 +4,37 @@ import { basename, posix, relative, resolve } from "node:path";
 import { areaOf } from "./experience.ts";
 
 /** `sig`: tokens that identify this exact action (any-of); `never`: no prompt can authorize it. */
-export interface Risk { cls: string; area: string; sig: string[]; note?: string; never?: boolean }
+export interface Risk {
+  cls: string; area: string; sig: string[]; note?: string; never?: boolean;
+  /** Project-relative path of a file or delete target; what a grant's `area` prefix is matched against. */
+  path?: string;
+  /** Only a grant naming this exact target covers it (a bare or area-only grant does not). */
+  needsTarget?: boolean;
+  /** grant-approval only: the grant the command would create. */
+  grant?: { cls: string; area?: string; target?: string };
+}
+
+/** A standing approval, granted by the human (see autonomy.ts). */
+export interface Grant { cls: string; area?: string; target?: string; grantedAt: string; expiresAt?: string; note?: string }
+/** Classes no standing approval can ever cover. */
+export const UNGRANTABLE: readonly string[] = ["opaque-risky", "grant-approval"];
+/** Path prefixes that hold CI configuration. `ci` is the CLI alias for all of them. */
+export const CI_AREAS: readonly string[] = [".github", ".gitlab", ".circleci", ".gitlab-ci.yml", ".travis.yml", "Jenkinsfile", "azure-pipelines.yml", "bitbucket-pipelines.yml", "appveyor.yml"];
+const isCiArea = (a?: string) => !!a && (a.toLowerCase() === "ci" || CI_AREAS.some(c => c.toLowerCase() === a.toLowerCase()));
+
+/** Does this standing approval cover this risk right now? Never for opaque, grant-approval, or unnameable/broad targets. */
+export function grantCovers(g: Grant, r: Risk, now = Date.now()): boolean {
+  if (!g || typeof g.cls !== "string" || g.cls !== r.cls || UNGRANTABLE.includes(r.cls) || r.never || r.sig.includes(NEVER)) return false;
+  if (g.expiresAt !== undefined && !(Date.parse(g.expiresAt) > now)) return false;
+  if (g.target) { const tok = g.target.toLowerCase(); if (!r.sig.some(x => x.toLowerCase() === tok)) return false; }
+  else if (r.needsTarget) return false;
+  if (g.area) {
+    if (!r.path) return false;
+    const a = g.area.toLowerCase().replace(/^\.\//, "").replace(/\/+$/, ""), p = r.path.toLowerCase();
+    if (p !== a && !p.startsWith(a + "/")) return false;
+  }
+  return true;
+}
 
 const SAFE_DIRS = new Set(["node_modules", "dist", "build", ".cache", "target", "coverage"]);
 const SQL_CLIENTS = new Set(["psql", "mysql", "mariadb", "sqlite3", "mongosh", "mongo", "sqlcmd", "duckdb", "clickhouse-client", "cockroach", "usql", "redis-cli", "mysqlsh"]);
@@ -149,7 +179,7 @@ const sigFor = (p: string, folder: string): string[] => {
 };
 const deleteRisk = (folder: string, p: string): Risk => {
   const sig = sigFor(p, folder);
-  return { cls: "recursive-delete", area: pathArea(folder, p), sig, ...(sig[0] === NEVER ? { never: true } : {}) };
+  return { cls: "recursive-delete", area: pathArea(folder, p), sig, ...(sig[0] === NEVER ? { never: true } : { path: relative(folder, resolve(folder, p)) }) };
 };
 
 function deleteRisks(folder: string, targets: string[]): Risk[] {
@@ -195,8 +225,12 @@ function sensitiveRisk(folder: string, p: string): Risk | null {
   const expanded = p.startsWith("~/") ? p.slice(2) : p;
   const abs = resolve(folder, expanded), rel = relative(folder, abs);
   const inside = !!rel && !rel.startsWith("..") && !p.startsWith("~");
+  // The standing-approval file: no grant or prompt may ever let the agent edit it.
+  if (basename(abs) === "autonomy.json" && (abs.split("/").includes(".agent-v") || /[$`]/.test(p))) {
+    return { cls: "sensitive-edit", area: "*", sig: [NEVER], never: true, note: "This file holds the human's standing approvals; only you can change it (agent-v native autonomy allow/revoke in your own terminal)." };
+  }
   const hits = isSensitivePath(inside ? rel : basename(abs));
-  return hits ? { cls: "sensitive-edit", area: inside ? areaOf(rel) ?? "*" : "*", sig: hits } : null;
+  return hits ? { cls: "sensitive-edit", area: inside ? areaOf(rel) ?? "*" : "*", sig: hits, ...(inside ? { path: rel } : {}) } : null;
 }
 
 /** Targets that a Bash segment writes to, for the commands the gate cares about. */
@@ -306,7 +340,9 @@ function publishRisk(cmd: string, args: string[], sub: string | undefined): Risk
     case "mvn": case "mvnw": hit = has("deploy"); break;
     case "gradle": case "gradlew": hit = args.some(a => a.startsWith("publish")); break;
     case "dotnet": hit = nonflags[0] === "nuget" && nonflags[1] === "push"; break;
-    case "gh": hit = nonflags[0] === "release" || (nonflags[0] === "repo" && nonflags[1] === "delete"); break;
+    case "gh":
+      if (nonflags[0] === "repo" && nonflags[1] === "delete") return { cls: "publish-deploy", area: "*", sig: ["gh repo delete", "gh-repo-delete"], needsTarget: true };
+      hit = nonflags[0] === "release"; break;
     case "kubectl": hit = sub === "apply" || sub === "delete"; break;
     case "helm": hit = ["install", "upgrade", "uninstall", "rollback"].includes(sub ?? ""); break;
     case "firebase": hit = sub === "deploy"; break;
@@ -373,6 +409,13 @@ function segmentRisks(seg: Seg, whole: string, folder: string, depth: number): R
     }
   }
 
+  // creating a standing approval: only the human may, so the agent's attempt asks (class grant-approval)
+  const gi = t.findIndex((w, i) => w === "autonomy" && t[i + 1] === "allow");
+  if (gi >= 0 || (opaque && /\bautonomy\s+allow\b/.test(whole))) {
+    const spec = gi >= 0 ? parseSpec(grantSpecArg(t.slice(gi + 2))) : null;
+    out.push(spec ? { cls: "grant-approval", area: "*", sig: [spec.cls], grant: spec } : { cls: "grant-approval", area: "*", sig: [NEVER], never: true });
+  }
+
   const pub = publishRisk(cmd, args, sub);
   if (pub) out.push(pub);
   // running a release-like script, directly or through an interpreter
@@ -436,6 +479,17 @@ export function classifyAll(toolName: string, toolInput: unknown, folder: string
   } catch { return []; }
 }
 
+/** `<cls>[@area][:target]`, as typed to `autonomy allow|revoke`. */
+export function parseSpec(spec: string | undefined): { cls: string; area?: string; target?: string } | null {
+  const m = /^([a-z][a-z-]*)(?:@([^:]*))?(?::(.+))?$/.exec(spec ?? "");
+  return m ? { cls: m[1], ...(m[2] ? { area: m[2] } : {}), ...(m[3] ? { target: m[3] } : {}) } : null;
+}
+/** The class spec among the arguments after `autonomy allow` (skipping --for/--note values). */
+function grantSpecArg(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) { if (/^--(for|note)$/.test(args[i])) i++; else if (!args[i].startsWith("-")) return args[i]; }
+  return undefined;
+}
+
 /* ---------------- explicit instruction ---------------- */
 
 const FILLERS = /^(please|now|ok|okay|yes|go ahead and|you can|let'?s|lets|can you|could you|and|then)\b[,\s]*/;
@@ -458,6 +512,7 @@ const mentions = (sentence: string, tok: string) => new RegExp(`(?<![\\w./-])${e
  * (tool, target, table or branch). Conservative: opaque and unmatchable actions are never authorized.
  */
 export function authorizes(prompt: string, risk: Risk): boolean {
+  if (risk.cls === "grant-approval") return authorizesGrant(prompt, risk);
   const spec = VERBS[risk.cls];
   if (!spec || risk.never || !risk.sig.length || risk.sig.includes(NEVER)) return false;
   const text = prompt.toLowerCase().trim();
@@ -469,6 +524,37 @@ export function authorizes(prompt: string, risk: Risk): boolean {
     const generic = new RegExp(`^(${GENERIC})\\b`).test(s) && spec.kw.test(s);
     if (!(specific || generic) || (spec.kwAlways && !spec.kw.test(s))) continue;
     if (risk.sig.some(tok => mentions(s, tok))) return true;
+  }
+  return false;
+}
+
+const GRANT_VERBS = /^(allow|grant|approve|permit|authori[sz]e)\b/;
+/**
+ * grant-approval: waived only by an imperative, non-negated, non-question sentence of the CURRENT prompt that
+ * starts with allow/grant/approve/permit and names the class or its plain-language equivalent (CI, workflows,
+ * pipelines -> a CI-path sensitive-edit grant; deploy, release, publish -> publish-deploy; force push ->
+ * git-force-push; gh -> publish-deploy:gh). `gh repo delete` is only covered when named. Conservative.
+ */
+function authorizesGrant(prompt: string, risk: Risk): boolean {
+  const g = risk.grant;
+  if (!g || risk.never || UNGRANTABLE.includes(g.cls)) return false;
+  for (let s of prompt.toLowerCase().trim().split(/(?<=[.!?;])\s+|\n+/)) {
+    s = s.trim();
+    if (!s || s.includes("?") || NEGATED.test(s)) continue;
+    for (let prev = ""; prev !== s;) { prev = s; s = s.replace(FILLERS, ""); }
+    const direct = /^(run|execute)\b/.test(s) && /\bautonomy allow\b/.test(s);
+    if (!GRANT_VERBS.test(s) && !direct) continue;
+    if (mentions(s, g.cls)) return true;
+    if (direct) continue;
+    if (g.cls === "publish-deploy") {
+      if (g.target === "gh-repo-delete") { if (mentions(s, "gh repo delete")) return true; continue; }
+      if (g.target === "gh" && /\bgh\b/.test(s)) return true;
+      if (/\b(deploy|deploys|deployment|deployments|release|releases|publish|publishing)\b/.test(s)) return true;
+    } else if (g.cls === "sensitive-edit") {
+      if (isCiArea(g.area) && !g.target && /\b(ci|ci\/cd|workflows?|pipelines?)\b/.test(s)) return true;
+    } else if (g.cls === "git-force-push") {
+      if (/\bforce[- ]?pushe?s?\b/.test(s)) return true;
+    }
   }
   return false;
 }

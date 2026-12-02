@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { dropPending, formatAutonomy, postOutcome, preToolUse, readLedger, refreshTiers, resolveDenied } from "./autonomy.ts";
+import { dropPending, formatAutonomy, formatGrants, postOutcome, preToolUse, readLedger, refreshTiers, resolveDenied } from "./autonomy.ts";
 import { formatExperience } from "./experience.ts";
 import { formatWorkspace, loadWorkspace, projectOf } from "./projects.ts";
 import { withFileLock } from "../util/lock.ts";
@@ -94,7 +94,10 @@ async function sessionStart(memory: FolderMemory, storeDir: string, sid: string,
   try {
     const profile = memory.experience();
     head.push(formatExperience(profile));
-    head.push(...formatAutonomy(profile, readLedger(storeDir)));
+    const ledger = readLedger(storeDir);
+    head.push(...formatAutonomy(profile, ledger));
+    const grants = formatGrants(ledger);
+    if (grants) head.push(grants);
     refreshTiers(storeDir, profile);
   } catch (error) { log(storeDir, "SessionStart", error); }
   const tail: string[] = [];
