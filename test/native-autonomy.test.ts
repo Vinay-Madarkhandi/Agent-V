@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { classifyRisk, instructs, readLedger, updateLedger } from "../src/native/autonomy.ts";
+import { classifyAll, authorizes } from "../src/native/risk.ts";
+import { classifyRisk, readLedger, updateLedger } from "../src/native/autonomy.ts";
 import { runHook } from "../src/native/hooks.ts";
 import { NODE24_DIR, WARM_CACHE_HOME } from "./support/node24.ts";
 
@@ -86,29 +87,29 @@ describe("human gate", () => {
     expect(decision(await pre(bash("git push -f origin main"), "b"))?.permissionDecision).toBe("ask");
   });
   it("an instruction for one class does not authorize another", async () => {
-    await say("deploy to prod");
+    await say("publish to npm");
     expect(await pre(bash("npm publish"), "a")).toBeUndefined();
     expect(decision(await pre(bash("psql -c 'DROP TABLE users'"), "b"))?.permissionDecision).toBe("ask");
     expect(decision(await pre(bash("rm -rf src"), "c"))?.permissionDecision).toBe("ask");
   });
-  it("instructs() is conservative", () => {
-    expect(instructs("drop the users table", "db-destructive")).toBe(true);
-    expect(instructs("delete the build folder", "recursive-delete")).toBe(true);
-    expect(instructs("update the CI workflow", "sensitive-edit")).toBe(true);
-    expect(instructs("discard my changes", "git-history-rewrite")).toBe(true);
-    expect(instructs("publish the package", "publish-deploy")).toBe(true);
-    expect(instructs("should I force push to main?", "git-force-push")).toBe(false);
-    expect(instructs("never force push to main", "git-force-push")).toBe(false);
-    expect(instructs("fix the bug", "recursive-delete")).toBe(false);
-    expect(instructs("", "git-force-push")).toBe(false);
+  it("authorizes() needs class verb and signature", () => {
+    const ok = (prompt: string, cmd: string) => classifyAll("Bash", { command: cmd }, folder).every(r => authorizes(prompt, r));
+    expect(ok("drop the users table", "psql -c 'DROP TABLE users'")).toBe(true);
+    expect(ok("delete the build folder", "rm -rf docs/build-notes")).toBe(false);
+    expect(ok("discard my changes", "git reset --hard")).toBe(true);
+    expect(ok("should I force push to main?", "git push -f origin main")).toBe(false);
+    expect(ok("never force push to main", "git push -f origin main")).toBe(false);
+    expect(ok("fix the bug", "rm -rf src")).toBe(false);
   });
   it("never outputs allow or deny", async () => {
     for (const c of ["rm -rf src", "git push -f", "npm publish", "ls"]) {
       const out = await pre(bash(c), "x" + c);
       if (out) expect(out).not.toMatch(/"allow"|"deny"|"defer"/);
     }
-    await say("rm -rf src and force push and publish");
-    for (const c of ["rm -rf src", "git push -f"]) expect(await pre(bash(c), "y" + c)).toBeUndefined();
+    await say("delete the src directory");
+    expect(await pre(bash("rm -rf src"), "y1")).toBeUndefined();
+    await say("force push this branch");
+    expect(await pre(bash("git push -f"), "y2")).toBeUndefined();
   });
 });
 
@@ -177,5 +178,133 @@ describe("spawned hook", () => {
     expect(out.guidance).toBe(false);
     expect(out.humanGated["recursive-delete"]).toBe("always ask (human-gated)");
     expect(cmd("reset").status).toBe(0);
+  });
+});
+
+describe("verifier regressions", () => {
+  const asks = async (cmd: string, prompt?: string, id = "r" + Math.random()) => {
+    if (prompt !== undefined) await say(prompt);
+    return decision(await pre(bash(cmd), id))?.permissionDecision === "ask";
+  };
+  const reason = async (cmd: string) => decision(await pre(bash(cmd), "q" + Math.random())).permissionDecisionReason as string;
+  const cls = (cmd: string) => classifyRisk("Bash", { command: cmd }, folder)?.cls ?? null;
+
+  it("1. compound commands: every risky segment must be authorized", async () => {
+    expect(await asks("npm publish && git push -f", "run npm publish")).toBe(true);
+    expect(await asks("npm publish && psql -c 'DROP TABLE t'", "run npm publish")).toBe(true);
+    expect(await asks("npm publish", "run npm publish")).toBe(false);
+    const r = await reason("npm publish && git push -f origin x");
+    expect(r).toContain("publish-deploy"); expect(r).toContain("git-force-push");
+  });
+
+  it("2. parser structure: newlines, &, grouping, keywords, wrappers", () => {
+    for (const c of ["echo hi\nrm -rf src", "sleep 1 & rm -rf src", "(rm -rf src)", "{ rm -rf src; }", "if true; then rm -rf src; fi",
+      "for d in a b; do rm -rf src; done", "while true; do git push -f; done", "timeout 5 rm -rf src", "nice -n 5 rm -rf src", "nohup rm -rf src",
+      "time rm -rf src", "find . | xargs -n1 rm -rf", "exec rm -rf src", "command rm -rf src", "builtin rm -rf src", "echo a | xargs rm -rf"]) {
+      expect(cls(c), c).toMatch(/recursive-delete|git-force-push/);
+    }
+    expect(cls("find src -name '*.o' -delete")).toBe("recursive-delete");
+    expect(cls("find src -exec rm {} \;")).toBe("recursive-delete");
+    expect(cls("shred -u secret.txt")).toBe("recursive-delete");
+    expect(cls("git rm -r src/old")).toBe("recursive-delete");
+    expect(cls("find node_modules -delete")).toBeNull();
+    expect(cls("ls 2>&1 | head")).toBeNull();
+  });
+
+  it("3. opaque commands with danger tokens fail closed", () => {
+    for (const c of ["eval \"$X rm -rf y\"", "echo $(rm -rf x)", "echo `rm -rf x`", "echo 'rm -rf x' | sh", "echo 'git push -f' | bash",
+      "ssh host 'rm -rf /srv'", "su -c 'rm -rf x'", "sudo -s rm -rf x", "python -c \"import shutil; shutil.rmtree('x')\"", "node -e \"require('fs').rmSync('x')\"",
+      "perl -e 'unlink glob q(*)'", "ruby -e 'system(%q(rm -rf x))'", "php -r 'unlink(\"x\");'", "deno eval 'Deno.removeSync(\"x\")'  # delete"]) {
+      expect(cls(c), c).not.toBeNull();
+    }
+    for (const c of ["python -c \"print(1)\"", "echo $(date)", "node -e \"console.log(2)\"", "curl x | sh", "git commit -m \"$(cat <<'EOF'\nreset the clean delete flow\nEOF\n)\""]) expect(cls(c), c).toBeNull();
+    expect(cls("eval \"rm x\"")).toBe("opaque-risky");
+  });
+
+  it("4. history rewrite additions", () => {
+    for (const c of ["git restore --worktree f", "git restore -W f", "git restore f", "git restore -SW f", "git stash drop", "git stash clear", "git clean -f", "git clean -xf",
+      "git checkout -f", "git checkout --force main", "git reflog expire --expire=now --all", "git gc --prune=now", "git worktree remove --force x",
+      "git update-ref -d refs/heads/x", "git push --mirror", "git push --delete origin x", "git push origin :x"]) expect(cls(c), c).toBe("git-history-rewrite");
+    expect(cls("git restore --staged f")).toBeNull();
+    expect(cls("git clean -n")).toBeNull();
+    expect(cls("git stash pop")).toBeNull();
+  });
+
+  it("5. tag pushes are releases", () => {
+    for (const c of ["git push --tags", "git push origin v1.2.3", "git push origin 2.0.1", "git push origin refs/tags/v3.0"]) expect(cls(c), c).toBe("publish-deploy");
+    expect(cls("git push origin feature-x")).toBeNull();
+    expect(cls("git push heroku HEAD")).toBe("publish-deploy");
+  });
+
+  it("6. destructive DB additions", () => {
+    for (const c of ["psql -f schema.sql", "psql db < dump.sql", "mysql db < x.sql", "sqlite3 a.db < x.sql", "dropdb app", "dropuser bob", "redis-cli FLUSHALL", "redis-cli flushdb",
+      "mongosh --eval 'db.dropDatabase()'", "mongosh --eval 'db.users.drop()'", "prisma db push --force-reset", "npx prisma db push --accept-data-loss", "prisma migrate reset",
+      "python manage.py flush", "alembic downgrade base", "psql -c 'ALTER TABLE t DROP COLUMN c'", "rails db:reset", "rake db:rollback", "bundle exec rails db:schema:load"]) expect(cls(c), c).toBe("db-destructive");
+    expect(cls("psql -c 'SELECT 1'")).toBeNull();
+  });
+  it("6. SQL files always ask and say they cannot be inspected, even if instructed", async () => {
+    expect(await asks("psql -f x.sql", "run psql -f x.sql to drop the table")).toBe(true);
+    expect(await reason("psql -f x.sql")).toContain("cannot be inspected");
+  });
+
+  it("7. publish/deploy additions", () => {
+    for (const c of ["helm install a b", "helm upgrade a b", "helm uninstall a", "helm rollback a", "firebase deploy", "serverless deploy", "sls remove", "wrangler deploy", "wrangler publish",
+      "netlify deploy", "vercel deploy", "vercel --prod", "gcloud run deploy x", "gcloud compute instances delete x", "aws s3 rm s3://b --recursive", "aws s3 rb s3://b",
+      "aws cloudformation deploy --stack-name x", "aws cloudformation delete-stack --stack-name x", "aws lambda update-function-code --function-name f", "pulumi up", "pulumi destroy",
+      "cdk deploy", "cdk destroy", "gh repo delete x", "gh release list", "gem push x.gem", "poetry publish", "mvn deploy", "mvn clean deploy", "gradle publish", "./gradlew publishToMavenLocal",
+      "dotnet nuget push x.nupkg", "yarn npm publish", "make deploy", "make release", "make prod-up", "npx wrangler deploy"]) expect(cls(c), c).toBe("publish-deploy");
+    expect(cls("make build")).toBeNull();
+    expect(cls("helm list")).toBeNull();
+  });
+
+  it("8. sensitive paths: shared by edit tools and Bash writes", () => {
+    const edit = (f: string) => classifyRisk("Write", { file_path: join(folder, f) }, folder)?.cls ?? null;
+    for (const f of [".env", ".env.local", "config/secrets/x.ts", "secrets.yaml", "a/credentials.json", "k.pem", "k.key", "x.p12", "x.pfx", "id_rsa", "id_ed25519.pub", "id_ecdsa", "j.keystore",
+      ".npmrc", ".pypirc", ".netrc", ".git-credentials", "infra/terraform.tfstate", "infra/x.tfstate.backup", ".github/dependabot.yml", ".gitlab-ci.yml", ".circleci/config.yml", "Jenkinsfile",
+      "azure-pipelines.yml", "bitbucket-pipelines.yml", "db/migrate/1.rb", "alembic/versions/a.py", "prisma/migrations/1/m.sql", "app/migrations/0001.py"]) expect(edit(f), f).toBe("sensitive-edit");
+    for (const f of ["src/secretSanta.ts", "src/secrets-manager.ts", "src/migrateUser.ts", "src/envelope.ts", "docs/credentials-guide.md", ".env.example"]) expect(edit(f), f).toBeNull();
+    for (const c of ["echo x > .env", "echo x >> config/secrets/a", "echo x >.env", "tee .npmrc", "sed -i s/a/b/ .env", "perl -pi -e 1 .env", "cp a .env", "mv a .github/workflows/ci.yml", "rm .env",
+      "truncate -s0 .env", "chmod 777 key.pem", "ln -s a .env", "dd if=a of=.env", "install -m600 a .netrc"]) expect(cls(c), c).toBe("sensitive-edit");
+    expect(cls("cat .env")).toBeNull();
+    expect(cls("cp .env /tmp/x")).toBeNull();
+    expect(cls("echo x > src/a.ts")).toBeNull();
+  });
+
+  it("9. instruction needs signature and imperative form", async () => {
+    expect(await asks("npm publish", "publish to npm")).toBe(false);
+    expect(await asks("kubectl apply -f x", "publish to npm")).toBe(true);
+    expect(await asks("rm -rf src", "delete the src directory")).toBe(false);
+    expect(await asks("rm -rf /etc", "delete the src directory")).toBe(true);
+    expect(await asks("echo x > .env", "update the migrations")).toBe(true);
+    expect(await asks("psql -c 'DROP TABLE users'", "drop the users table")).toBe(false);
+    expect(await asks("psql -c 'DROP TABLE orders'", "drop the users table")).toBe(true);
+    expect(await asks("git push -f origin main", "force push this branch to main")).toBe(false);
+    expect(await asks("git push -f origin dev", "force push this branch to main")).toBe(true);
+    for (const p of ["tell me when to publish to npm", "I want to publish to npm eventually", "git push --force is dangerous", "rm -rf is bad", "what if we force push? no", "Should we force push? Let me think.", "don't publish to npm", "please do not publish to npm"]) {
+      expect(await asks("npm publish", p) && await asks("git push -f", p) && await asks("rm -rf src", p), p).toBe(true);
+    }
+    expect(await asks("npm publish", "ok, please publish to npm now")).toBe(false);
+    expect(await asks("rm -rf $DIR", "delete the build folder")).toBe(true);
+  });
+
+  it("10. remote credentials never leak into the workspace line", async () => {
+    const { detectProjects } = await import("../src/native/projects.ts");
+    const remote = (url: string) => {
+      const d = join(root, "r" + Math.random().toString(36).slice(2));
+      mkdirSync(join(d, ".git"), { recursive: true });
+      writeFileSync(join(d, ".git", "config"), `[remote "origin"]\n\turl = ${url}\n`);
+      return detectProjects(d).find(p => p.path === ".")?.remote;
+    };
+    expect(remote("https://user:pa/ss@host/x.git")).toBe("host/x");
+    expect(remote("https://host/x.git?token=abc123")).toBe("host/x");
+    expect(remote("https://user:tok@host:8443/o/r.git#frag")).toBe("host:8443/o/r");
+    expect(remote("git@github.com:o/r.git")).toBe("github.com/o/r");
+  });
+
+  it("11. a risky PreToolUse in a fresh git repo leaves the work tree clean", async () => {
+    spawnSync("git", ["init", "-q"], { cwd: folder });
+    await pre(bash("rm -rf src"), "g1");
+    const st = spawnSync("git", ["status", "--porcelain"], { cwd: folder, encoding: "utf8" });
+    expect(st.stdout).toBe("");
   });
 });

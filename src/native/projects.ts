@@ -14,11 +14,20 @@ const MAX_PROJECTS = 20, MAX_DEPTH = 2;
 
 const read = (file: string): string | undefined => { try { return readFileSync(file, "utf8"); } catch { return undefined; } };
 
-/** Reduce a git remote URL to host/path with no credentials; empty string when anything looks secret. */
+/** Reduce a git remote URL to host/path with no credentials, query or fragment; undefined when anything looks secret. */
 function cleanRemote(url: string): string | undefined {
-  let u = url.trim();
-  if (!u) return undefined;
-  u = u.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^/]*@/, "").replace(/^([^:/]+):(?!\d+\/)/, "$1/");
+  const raw = url.trim();
+  if (!raw) return undefined;
+  let u: string | undefined;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    try { const p = new URL(raw); u = p.host + p.pathname; }
+    catch { u = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^.*@/, "").replace(/[?#].*$/, ""); } // unparsable: userinfo ends at the LAST @
+  } else {
+    const slash = raw.indexOf("/");
+    const head = slash < 0 ? raw : raw.slice(0, slash);
+    const at = head.lastIndexOf("@");
+    u = (at >= 0 ? raw.slice(at + 1) : raw).replace(/[?#].*$/, "").replace(/^([^:/]+):(?!\d+\/)/, "$1/");
+  }
   u = u.replace(/\.git\/?$/, "").replace(/\/+$/, "");
   if (!u || findSecret(u) || /[\s]/.test(u)) return undefined;
   return u.slice(0, 120);
